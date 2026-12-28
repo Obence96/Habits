@@ -230,6 +230,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .92rem; }
 /* ---------- Habit management ---------- */
 .manage-row { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
 .manage-row:last-child { border-bottom: 0; }
+.manage-row { flex-wrap: wrap; row-gap: 8px; }
+.manage-row .habit-main { flex: 1 1 0; }
+.manage-actions { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding-left: 54px; }
+.manage-actions .btn.icon.sm { width: 40px; height: 36px; min-height: 36px; font-size: 1rem; }
+.tiles.one { grid-template-columns: 1fr; }
 .emoji-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .emoji-grid button { font-size: 19px; height: 36px; border-radius: 8px; border: 1.5px solid transparent; background: var(--surface-2); cursor: pointer; }
 .emoji-grid button.on { border-color: var(--accent); background: var(--accent-soft); }
@@ -351,3 +356,48 @@ h1 { font-size: 1.5rem; }
 .tooltip { max-width: 240px; }
 .grid > *, .stack > *, .goals-grid > * { min-width: 0; }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+/* ---------- Goals (redesign): one colour + icon per goal ---------- */
+.goal { --gc: var(--accent); gap: 10px; background: linear-gradient(150deg, color-mix(in srgb, var(--gc) 8%, var(--surface)), var(--surface) 60%); }
+.goal-top { display: flex; align-items: center; gap: 12px; }
+.goal-icon { width: 46px; height: 46px; border-radius: 14px; flex: none; display: grid; place-items: center; font-size: 24px;
+  background: color-mix(in srgb, var(--gc) 18%, var(--surface)); }
+.goal-title { flex: 1; min-width: 0; }
+.goal .goal-name { font-size: 1.05rem; font-weight: 650; text-transform: none; letter-spacing: -.01em; color: var(--text); line-height: 1.25; }
+.goal-sub { font-size: .8rem; color: var(--muted); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.goal-sub a { color: inherit; text-decoration: underline dotted; }
+.goal-nums { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.goal .goal-val { font-size: 1.4rem; }
+.goal-pct { font-size: 1.4rem; font-weight: 700; color: color-mix(in srgb, var(--gc) 80%, var(--text)); }
+.goal .progress { height: 9px; background: color-mix(in srgb, var(--gc) 14%, var(--surface-2)); }
+.goal .progress i { background: var(--gc); }
+.goal-foot { font-size: .82rem; color: var(--muted); margin-top: -2px; }
+.goal.done { border-color: color-mix(in srgb, var(--pass) 45%, var(--border)); }
+.goal.done .progress i { background: var(--pass); }
+.goal.done .goal-pct, .goal-foot.is-done { color: var(--pass-ink); font-weight: 650; }
+.goal.archived { opacity: .7; }
+.goal-actions .btn.step { min-width: 56px; font-variant-numeric: tabular-nums; }
+.goal-add { width: 100%; padding: 14px; border: 1.5px dashed var(--border); border-radius: var(--radius); background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
+.goal-add:active { background: var(--surface-2); }
+.goals-hero { margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+.goals-hero .label { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+.goals-hero .big { font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
+.goals-hero .done-count { font-size: .9rem; color: var(--muted); }
+.goals-hero .done-count b { color: var(--pass-ink); font-size: 1.05rem; }
+.goals-hero .progress i { background: linear-gradient(90deg, var(--accent), var(--pass)); }
+.section-title h2 { font-size: 1.05rem; }
+
+/* Passes / Fails tile; an odd last tile spans the full row */
+.tile .pf-pass { color: var(--pass-ink); }
+.tile .pf-fail { color: var(--fail-ink); }
+.tile .pf-sep { color: var(--faint); font-weight: 400; }
+.tiles > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* Countdown before tracking starts */
+.countdown { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 18px; margin-top: 4px;
+  background: linear-gradient(160deg, var(--accent-soft), var(--surface) 65%); }
+.countdown .cd-emoji { font-size: 40px; line-height: 1; }
+.countdown .cd-num { font-size: 3.4rem; font-weight: 750; line-height: 1; margin-top: 6px; color: var(--accent); }
+.countdown h2 { margin: 10px 0 4px; font-size: 1rem; }
+.countdown .cd-habits { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0 12px; }
+.countdown .cd-habits span { background: var(--surface-2); border-radius: 99px; padding: 5px 10px; font-size: .82rem; }

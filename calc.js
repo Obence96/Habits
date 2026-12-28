@@ -160,7 +160,7 @@
   }
 
   /** Colour bucket for a daily success percentage. */
-  const heatLevel = p => (p === null || p === undefined ? 'none' : p >= 80 ? 'high' : p >= 50 ? 'mid' : 'low');
+  const heatLevel = p => (p === null || p === undefined ? 'none' : p >= 80 ? 'high' : p >= 60 ? 'mid' : 'low');
 
   // ---------- Goals (independent of habits) ----------
   const round6 = v => Math.round(v * 1e6) / 1e6;

@@ -93,6 +93,7 @@
       goals.push({ id: g.id, name: g.name.trim(), target_value: t, current_value: c, unit: typeof g.unit === 'string' ? g.unit : '', currency: !!g.currency,
         step: Number(g.step) > 0 ? Number(g.step) : 1, year: y, description: typeof g.description === 'string' ? g.description : '',
         habit_id: typeof g.habit_id === 'string' && ids.has(g.habit_id) ? g.habit_id : null,
+        icon: typeof g.icon === 'string' && g.icon.length <= 16 ? g.icon : '',
         created_at: g.created_at || nowISO(), archived_at: g.archived_at || null, order: Number.isFinite(g.order) ? g.order : i });
     });
 
@@ -218,6 +219,24 @@
       return this.commit({ type: 'import' });
     },
     keepTestData() { this.state.settings.freshStartDone = true; return this.commit({ type: 'settings' }); },
+    /** End the test period but keep the setup: active habits and goals stay (names, icons, order, targets, links),
+        all records and archived items are removed, habits start on `start`, goals move to that year at 0. Snapshot allows undo. */
+    startForReal(start) {
+      this.snapshot();
+      const s = this.state, year = Number(start.slice(0, 4));
+      s.habits = s.habits.filter(h => !h.archived_at);
+      s.habits.forEach(h => { h.created_at = start; });
+      s.entries = {};
+      const ids = new Set(s.habits.map(h => h.id));
+      const live = s.goals.filter(g => !g.archived_at);
+      const years = [...new Set(live.map(g => g.year))].filter(y => y <= year).sort();
+      const src = years.length ? years[years.length - 1] : year; // the newest set of goals up to that year (normally the test year)
+      s.goals = live.filter(g => g.year === src);
+      s.goals.forEach(g => { g.year = year; g.current_value = 0; if (g.habit_id && !ids.has(g.habit_id)) g.habit_id = null; });
+      s.settings.testUntil = null; s.settings.freshStartDone = true;
+      s.pristine = false;
+      return this.commit({ type: 'import' });
+    },
     /** Test period only: fill the year so far with random history so statistics can be explored. */
     fillSampleData() {
       this.snapshot();
@@ -303,7 +322,7 @@
       const order = Math.max(-1, ...this.state.goals.map(x => x.order)) + 1;
       const goal = { id: uid(), name: g.name.trim(), target_value: Number(g.target_value) || 0, current_value: Number(g.current_value) || 0,
         unit: g.unit || '', currency: !!g.currency, step: Number(g.step) > 0 ? Number(g.step) : 1, year: g.year, habit_id: g.habit_id || null,
-        description: g.description || '', created_at: nowISO(), archived_at: null, order };
+        description: g.description || '', icon: g.icon || '', created_at: nowISO(), archived_at: null, order };
       this.state.goals.push(goal); this.commit({ type: 'goal' }); return goal;
     },
     updateGoal(id, patch) { Object.assign(this.goal(id), patch); return this.commit({ type: 'goal' }); },

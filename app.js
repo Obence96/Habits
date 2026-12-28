@@ -106,6 +106,8 @@
 
   // ---------- small components ----------
   const tile = (label, value, hint = '') => `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  /** One tile for both counts: green passes / red fails. */
+  const pfTile = x => tile('Passes / Fails', `<span class="pf-pass">${fmtN(x.passes)}</span> <span class="pf-sep">/</span> <span class="pf-fail">${fmtN(x.fails)}</span>`, `${fmtN(x.passes + x.fails)} entries`);
   const minibar = p => `<div class="minibar"><i style="width:${p === null ? 0 : Math.min(100, p)}%"></i></div>`;
   function streakBadge(cs) {
     if (cs.state === 'active') return `<span class="badge pass">● ${plural(cs.length, 'day')} · active</span>`;
@@ -149,7 +151,7 @@
       h += `<div class="cell lv-${C.heatLevel(st.pct)} ${d === t ? 'today' : ''}" data-act="goto-day" data-date="${d}" data-tip="${esc(tip)}">${day}</div>`;
     });
     return `<div class="heat">${h}</div>
-      <div class="legend"><span><i class="lv-high"></i>High ≥ 80%</span><span><i class="lv-mid"></i>Partial 50–79%</span><span><i class="lv-low"></i>Low &lt; 50%</span><span><i class="lv-none"></i>No records</span></div>`;
+      <div class="legend"><span><i class="lv-high"></i>High ≥ 80%</span><span><i class="lv-mid"></i>Partial 60–79%</span><span><i class="lv-low"></i>Low &lt; 60%</span><span><i class="lv-none"></i>No records</span></div>`;
   }
 
   // =====================================================================
@@ -191,6 +193,20 @@
     const emptyMsg = !habits.length && firstStart && d < firstStart
       ? `Tracking starts on <b>${fmtD(firstStart, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</b>.<br><a href="#" data-act="goto-day" data-date="${firstStart}">Go to that day</a>`
       : `No habits were active on this date.<br><a href="#/habits">Add a habit</a>`;
+    // Before tracking has begun at all (e.g. waiting for 1 January): a countdown instead of the tracking screen.
+    if (firstStart && t < firstStart) {
+      const n = C.daysBetween(t, firstStart);
+      return `
+      <div class="today-head"><div class="row" style="align-items:flex-start"><div><div class="sub">${fmtD(t, { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${greeting()}</h1></div><span class="spacer"></span>${syncPill()}</div></div>
+      ${banner.replace(/<div class="banner">🔭.*$/, '')}
+      <div class="card countdown">
+        <div class="cd-emoji">🚀</div>
+        <div class="cd-num num">${n}</div><div class="muted">${n === 1 ? 'day' : 'days'} to go</div>
+        <h2>Tracking starts on ${fmtD(firstStart, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+        <div class="cd-habits">${S.activeHabits().map(h => `<span>${esc(h.icon)} ${esc(h.name)}</span>`).join('')}</div>
+        <div class="row" style="justify-content:center"><a class="btn" href="#/goals">🎯 See your goals</a><a class="btn ghost" href="#/habits">Manage habits</a></div>
+      </div>`;
+    }
 
     const rows = habits.map(h => {
       const s = S.status(h.id, d), cs = C.currentStreak(h, entries, t);
@@ -213,7 +229,7 @@
         ${p ? `<circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--pass)" stroke-width="9" stroke-dasharray="${(CIRC * p) / 100} ${CIRC}" stroke-linecap="round" style="transition:stroke-dasharray .4s ease"/>` : ''}
       </svg><div class="ring-label"><div><b class="num">${fmtP(p)}</b></div></div></div>`;
 
-    const end = future ? t : d;
+    const end = t; // always the 7 days up to today; tapping a day only selects it
     const week = [];
     for (let i = 6; i >= 0; i--) week.push(C.addDays(end, -i));
     const weekHtml = week.map(wd => {
@@ -263,10 +279,10 @@
   // =====================================================================
   function statsTabs(active) {
     const t = (k, l) => `<a href="#/stats/${k}" class="${active === k ? 'on' : ''}">${l}</a>`;
-    return `<div class="seg">${t('overview', 'Overall')}${t('month', 'Monthly')}${t('year', 'Yearly')}</div>`;
+    return `<div class="seg">${t('year', 'Yearly')}${t('month', 'Monthly')}${t('overview', 'Overall')}</div>`;
   }
   function viewStats(r) {
-    const tab = r.arg || 'overview';
+    const tab = r.arg || 'year';
     const body = tab === 'month' ? statsMonth(r.params) : tab === 'year' ? statsYear(r.params) : statsOverview();
     return `<div class="page-head"><div><h1>Statistics</h1><div class="sub">Calculated only from your habit records. Unrecorded days are never counted as fails.</div></div>${statsTabs(tab)}</div>${body}`;
   }
@@ -275,25 +291,16 @@
     const t = today(), habits = S.allHabits(), e = S.state.entries;
     const tot = C.totals(habits, e, '0000-01-01', t, t);
     const per = habits.map(h => ({ h, c: C.habitCounts(h, e, '0000-01-01', t, t), s: C.streakInfo(h, e, '0000-01-01', t, t), cs: C.currentStreak(h, e, t) }));
-    const bestCur = per.filter(x => x.cs.state === 'active' || x.cs.state === 'pending').sort((a, b) => b.cs.length - a.cs.length)[0];
-    const lp = C.bestAcross(habits, h => C.streakInfo(h, e, '0000-01-01', t, t).longestPass);
-    const lf = C.bestAcross(habits, h => C.streakInfo(h, e, '0000-01-01', t, t).longestFail);
     const rows = per.map(({ h, c, s, cs }) => `<tr class="link" data-act="open-habit" data-h="${h.id}">
         <td>${esc(h.icon)} ${esc(h.name)} ${h.archived_at ? '<span class="badge">archived</span>' : ''}</td>
         <td class="r"><b>${fmtP(c.pct)}</b></td><td style="width:18%">${minibar(c.pct)}</td>
         <td class="r">${c.passes}</td><td class="r">${c.fails}</td>
         <td>${streakBadge(cs)}</td><td class="r">${runText(s.longestPass)}</td><td class="r">${runText(s.longestFail)}</td></tr>`).join('');
     return `
-      <div class="tiles">
+      <div class="tiles one">
         ${tile('Overall success', fmtP(tot.pct), `${fmtN(tot.passes + tot.fails)} recorded entries`)}
-        ${tile('Successful entries', fmtN(tot.passes))}
-        ${tile('Failed entries', fmtN(tot.fails))}
-        ${tile('Best current streak', bestCur ? plural(bestCur.cs.length, 'day') : '—', bestCur ? `${esc(bestCur.h.icon + ' ' + bestCur.h.name)} · ${bestCur.cs.state === 'active' ? 'active' : 'today pending'}` : 'No active streak')}
-        ${tile('Longest success streak', lp ? runText(lp.value) : '—', lp ? runHint(lp.value, lp.habit) : '')}
-        ${tile('Longest failure streak', lf ? runText(lf.value) : '—', lf ? runHint(lf.value, lf.habit) : '')}
       </div>
-      <p class="faint" style="font-size:.8rem">Streaks are counted per habit (consecutive calendar days). The tiles show the best habit.</p>
-      <div class="card"><div class="card-head"><h2>Habit comparison</h2><span class="muted" style="font-size:.85rem">Tap a habit for details</span></div>
+      <div class="card" style="margin-top:14px"><div class="card-head"><h2>Habit comparison</h2><span class="muted" style="font-size:.85rem">Tap a habit for details</span></div>
         ${habits.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Habit</th><th class="r">Success</th><th></th><th class="r">Pass</th><th class="r">Fail</th><th>Current streak</th><th class="r">Longest ✓</th><th class="r">Longest ✕</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No habits yet.</div>'}
       </div>`;
   }
@@ -315,9 +322,7 @@
       </div>
       <div class="tiles">
         ${tile('Monthly success', fmtP(ps.pct), 'from all entries')}
-        ${tile('Passes', fmtN(ps.passes))}
-        ${tile('Fails', fmtN(ps.fails))}
-        ${tile('Avg daily success', fmtP(ps.avgDaily), `${ps.recordedDays} recorded day${ps.recordedDays === 1 ? '' : 's'}`)}
+        ${pfTile(ps)}
       </div>
       <div class="grid grid-2e" style="margin-top:16px">
         <div class="card"><div class="card-head"><h2>Calendar</h2><span class="muted" style="font-size:.85rem">Tap a day to open it</span></div>${monthHeatmap(y, m)}</div>
@@ -332,27 +337,21 @@
     const r = C.yearRange(y), habits = S.allHabits(), e = S.state.entries;
     const ps = C.periodStats(habits, e, r.from, r.to, t);
     const months = C.monthlyBreakdown(habits, e, y, t);
-    const bw = C.bestWorst(months);
     const inYear = habits.filter(h => h.created_at <= r.to && (!h.archived_at || h.archived_at >= r.from));
     const chart = barChart(months.map(x => ({ label: monthName(x.month, 'short'), value: x.pct, tip: countsTip(`${monthName(x.month)} ${y}`, x) })), `Monthly success ${y}`);
-    const mrows = months.map(x => `<tr class="link" data-act="open-month" data-y="${y}" data-m="${x.month}"><td>${monthName(x.month)}</td><td class="r"><b>${fmtP(x.pct)}</b></td><td class="r">${x.passes}</td><td class="r">${x.fails}</td><td class="r">${fmtP(x.avgDaily)}</td></tr>`).join('');
+    const mrows = months.map(x => `<tr class="link" data-act="open-month" data-y="${y}" data-m="${x.month}"><td>${monthName(x.month)}</td><td class="r"><b>${fmtP(x.pct)}</b></td><td class="r">${x.passes}</td><td class="r">${x.fails}</td></tr>`).join('');
     const hrows = inYear.map(h => { const c = C.habitCounts(h, e, r.from, r.to, t); return `<tr class="link" data-act="open-habit" data-h="${h.id}"><td>${esc(h.icon)} ${esc(h.name)}</td><td class="r"><b>${fmtP(c.pct)}</b></td><td style="width:30%">${minibar(c.pct)}</td><td class="r">${c.passes}</td><td class="r">${c.fails}</td></tr>`; }).join('');
-    const mlabel = x => (x ? `${monthName(x.month)}` : '—');
     return `
       <div class="row" style="margin-bottom:16px">
         <a class="btn icon" href="#/stats/year?y=${y - 1}">‹</a><h2 style="min-width:60px;text-align:center" class="num">${y}</h2><a class="btn icon" href="#/stats/year?y=${y + 1}">›</a>
       </div>
       <div class="tiles">
         ${tile('Yearly success', fmtP(ps.pct))}
-        ${tile('Passes', fmtN(ps.passes))}
-        ${tile('Fails', fmtN(ps.fails))}
-        ${tile('Avg daily success', fmtP(ps.avgDaily), `${ps.recordedDays} recorded days`)}
-        ${tile('Best month', mlabel(bw.best), bw.best ? fmtP(bw.best.pct) : '')}
-        ${tile('Worst month', mlabel(bw.worst), bw.worst ? fmtP(bw.worst.pct) : '')}
+        ${pfTile(ps)}
       </div>
       <div class="card" style="margin-top:16px"><div class="card-head"><h2>Monthly success</h2><span class="muted" style="font-size:.85rem">“–” = no records</span></div>${chart}</div>
       <div class="grid grid-2e" style="margin-top:16px">
-        <div class="card"><div class="card-head"><h2>Months</h2></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Month</th><th class="r">Success</th><th class="r">Pass</th><th class="r">Fail</th><th class="r">Avg daily</th></tr></thead><tbody>${mrows}</tbody></table></div></div>
+        <div class="card"><div class="card-head"><h2>Months</h2></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Month</th><th class="r">Success</th><th class="r">Pass</th><th class="r">Fail</th></tr></thead><tbody>${mrows}</tbody></table></div></div>
         <div class="card"><div class="card-head"><h2>Habits in ${y}</h2></div>${hrows ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Habit</th><th class="r">Success</th><th></th><th class="r">Pass</th><th class="r">Fail</th></tr></thead><tbody>${hrows}</tbody></table></div>` : '<div class="empty">No habits this year.</div>'}</div>
       </div>`;
   }
@@ -388,8 +387,7 @@
       </div>
       <div class="tiles">
         ${tile('Success', fmtP(c.pct), `${fmtD(from)} – ${fmtD(to)}`)}
-        ${tile('Passes', fmtN(c.passes))}
-        ${tile('Fails', fmtN(c.fails))}
+        ${pfTile(c)}
         ${tile('Current streak', cs.state === 'active' || cs.state === 'pending' ? plural(cs.length, 'day') : '0 days', streakBadge(cs))}
         ${tile('Longest success streak', runText(s.longestPass), runHint(s.longestPass))}
         ${tile('Longest failure streak', runText(s.longestFail), runHint(s.longestFail))}
@@ -406,76 +404,98 @@
   // =====================================================================
   // YEARLY GOALS (independent system)
   // =====================================================================
-  function goalCard(g) {
+  // Each goal gets its own colour (by position on the page) and an icon: chosen one → linked habit's icon → a guess from the name.
+  const GOAL_COLORS = ['#257de0', '#7950f2', '#f08c00', '#1098ad', '#e64980', '#74b816'];
+  const GOAL_EMOJI = '🎯 📚 🏃 💰 🚶 💪 🥤 ✈️ 🏆 🎓 🏠 🏔️ 🚴 🏊 🧘 🎸 🎨 💻 ✍️ 🌱 ❤️ 🍎 😴 💧 👟 📖 🏋️ 🥗 💊 🧠 🙏 🐕 🌞 📵 🚭 🍷 ☕ 💶 🎁 ⭐'.split(' ');
+  function goalIcon(g) {
+    if (g.icon) return g.icon;
+    const h = g.habit_id && S.habit(g.habit_id);
+    if (h) return h.icon;
+    const n = g.name.toLowerCase();
+    const guess = [[/book|read|listen/, '📚'], [/run|marathon|km\b/, '🏃'], [/earn|save|money|invest|salary/, '💰'], [/walk|step/, '🚶'],
+      [/exercise|gym|workout|train/, '💪'], [/drink|soda|soft/, '🥤'], [/travel|trip|visit/, '✈️'], [/bike|cycl/, '🚴'], [/swim/, '🏊']];
+    const hit = guess.find(([re]) => re.test(n));
+    return hit ? hit[1] : (g.currency ? '💰' : '🎯');
+  }
+  function goalCard(g, i = 0) {
     const p = C.goalPct(g), done = C.goalDone(g), u = unitOf(g);
-    const pctText = p === null ? 'No target set' : done ? `✓ Completed · ${fmtP(p)}` : `${fmtP(p)} complete`;
     const fl = ui.flash === g.id ? ' pop' : '';
-    return `<div class="card goal ${done ? 'done' : ''}">
-      <div class="row"><div class="goal-name">${esc(g.name)}</div><span class="spacer"></span>${g.archived_at ? '<span class="badge">archived</span>' : ''}
-        <button class="btn sm ghost" data-act="edit-goal" data-g="${g.id}" title="Edit goal">Edit</button></div>
-      <div class="goal-val num${fl}">${fmtN(g.current_value)} <small>/ ${fmtN(g.target_value)} ${esc(u)}</small></div>
+    const sub = g.linked ? `Counted from ${g.habit ? `<a href="#/habit/${g.habit.id}">${esc(g.habit.icon + ' ' + g.habit.name)}</a>` : 'a deleted habit'}` : esc(g.description || '');
+    const foot = g.archived_at ? 'Archived'
+      : p === null ? 'No target set'
+      : done ? '✓ Completed'
+      : g.linked ? (g.info.reachable ? `${fmtN(Number(g.target_value) - Number(g.current_value))} to go · ${plural(g.info.daysLeft, 'day')} left` : `Not reachable anymore: only ${plural(g.info.daysLeft, 'day')} left`)
+      : `${fmtN(Number(g.target_value) - Number(g.current_value))} to go`;
+    const stepLbl = s => (g.step === 1 ? '' : fmtN(g.step));
+    return `<div class="card goal ${done ? 'done' : ''} ${g.archived_at ? 'archived' : ''}" style="--gc:${GOAL_COLORS[i % GOAL_COLORS.length]}">
+      <div class="goal-top">
+        <div class="goal-icon">${esc(goalIcon(g))}</div>
+        <div class="goal-title"><div class="goal-name">${esc(g.name)}</div>${sub ? `<div class="goal-sub">${sub}</div>` : ''}</div>
+        <button class="btn sm ghost" data-act="edit-goal" data-g="${g.id}">Edit</button>
+      </div>
+      <div class="goal-nums${fl}"><div class="goal-val num">${fmtN(g.current_value)} <small>/ ${fmtN(g.target_value)} ${esc(u)}</small></div>
+        <div class="goal-pct num">${p === null ? '—' : fmtP(p)}</div></div>
       <div class="progress" data-tip="${esc(p === null ? 'No target' : fmtN(p, 1) + '%')}"><i style="width:${p === null ? 0 : Math.min(100, p)}%"></i></div>
-      <div class="row"><span class="${done ? 'badge pass' : 'muted'}" style="font-size:.9rem">${pctText}</span><span class="spacer"></span>
-        ${p !== null && !done ? `<span class="faint" style="font-size:.82rem">${fmtN(Number(g.target_value) - Number(g.current_value))} to go</span>` : ''}</div>
-      ${g.description ? `<div class="goal-desc">${esc(g.description)}</div>` : ''}
-      ${g.linked && !g.archived_at ? `<div class="linked-note">
-          <span>🔗 Counted from ${g.habit ? `<a href="#/habit/${g.habit.id}">${esc(g.habit.icon + ' ' + g.habit.name)}</a>` : 'a deleted habit'} — Pass days in ${g.year}</span>
-          <span class="faint">${done ? `Target reached` : g.info.reachable ? `${plural(g.info.daysLeft, 'day')} left this year` : `Not reachable anymore: only ${plural(g.info.daysLeft, 'day')} left`} · target ${fmtN(g.target_value)} of ${g.info.daysInYear} days</span>
-        </div>` : ''}
+      <div class="goal-foot ${done ? 'is-done' : ''}">${foot}</div>
       ${g.archived_at ? `<div class="goal-actions"><button class="btn sm" data-act="restore-goal" data-g="${g.id}">Restore</button><button class="btn sm danger" data-act="delete-goal" data-g="${g.id}">Delete</button></div>` : g.linked ? '' : `
       <div class="goal-actions">
-        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="-1" data-fk="gm-${g.id}" title="Decrease by ${fmtN(g.step)}">−</button>
-        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="1" data-fk="gp-${g.id}" title="Increase by ${fmtN(g.step)}">+</button>
-        <span class="faint" style="font-size:.8rem">step ${fmtN(g.step)}</span><span class="spacer"></span>
-        <button class="btn" data-act="goal-value" data-g="${g.id}">✎ Update value</button>
+        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="-1" data-fk="gm-${g.id}" aria-label="Decrease by ${fmtN(g.step)}">−${stepLbl()}</button>
+        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="1" data-fk="gp-${g.id}" aria-label="Increase by ${fmtN(g.step)}">+${stepLbl()}</button>
+        <span class="spacer"></span>
+        <button class="btn" data-act="goal-value" data-g="${g.id}">✎ Update</button>
       </div>`}
     </div>`;
   }
 
   function viewGoals(r) {
-    const y = Number(r.params.y) || thisYear();
+    // No goals this year yet but some for next year (e.g. late December after "start for real") → show next year.
+    const y = Number(r.params.y) || (!S.goalsFor(thisYear()).length && S.goalsFor(thisYear() + 1).length ? thisYear() + 1 : thisYear());
     const goals = S.goalsFor(y).map(g => S.resolve(g)), archived = S.goalsFor(y, true).map(g => S.resolve(g));
     const sum = C.goalSummary(goals);
     const prevGoals = S.goalsFor(y - 1);
     const years = [...new Set([...S.goalYears(), thisYear(), y])].sort();
     const copy = !goals.length && prevGoals.length
       ? `<div class="banner">📋 <span>No goals for ${y} yet. Copy your ${prevGoals.length} goal${prevGoals.length === 1 ? '' : 's'} from ${y - 1}? Targets are kept, progress starts at 0. ${y - 1} stays unchanged.</span><span class="spacer"></span><button class="btn sm primary" data-act="copy-goals" data-y="${y}">Copy goals…</button></div>` : '';
-    const card = g => goalCard(g);
     const manual = goals.filter(g => !g.linked), linked = goals.filter(g => g.linked);
+    const hero = goals.length ? `<div class="card goals-hero">
+        <div class="row" style="align-items:flex-end"><div><div class="label">Overall progress</div><div class="big num">${fmtP(sum.overall)}</div></div><span class="spacer"></span>
+          <div class="done-count"><b class="num">${sum.completed}</b> of ${sum.count} completed</div></div>
+        <div class="progress"><i style="width:${Math.min(100, sum.overall || 0)}%"></i></div></div>` : '';
     return `
       <div class="page-head">
-        <div><h1>Yearly Goals</h1><div class="sub">Measurable achievements. Goals marked 🔗 count a habit's Pass days automatically.</div></div>
+        <div><h1>Yearly Goals</h1></div>
         <div class="row">
-          <a class="btn icon" href="#/goals?y=${y - 1}">‹</a>
+          <a class="btn icon" href="#/goals?y=${y - 1}" aria-label="Previous year">‹</a>
           <select class="input" data-change="goal-year">${years.map(x => `<option ${x === y ? 'selected' : ''}>${x}</option>`).join('')}</select>
-          <a class="btn icon" href="#/goals?y=${y + 1}">›</a>
+          <a class="btn icon" href="#/goals?y=${y + 1}" aria-label="Next year">›</a>
+          <span class="spacer"></span>
           <button class="btn primary" data-act="add-goal" data-y="${y}">＋ Add goal</button>
         </div>
       </div>
       ${copy}
-      <div class="tiles">
-        ${tile('Goals', sum.count)}
-        ${tile('Completed', sum.completed)}
-        ${tile('In progress', sum.inProgress, sum.notStarted ? `${sum.notStarted} not started` : '')}
-        ${tile('Overall progress', fmtP(sum.overall), 'average; each goal counts up to 100%')}
+      ${hero}
+      <div class="goals-grid">
+        ${manual.map((g, i) => goalCard(g, i)).join('')}
+        <button class="goal-add" data-act="add-goal" data-y="${y}">＋ Add a goal for ${y}</button>
       </div>
-      <div class="goals-grid" style="margin-top:16px">
-        ${manual.map(card).join('')}
-        <button class="card empty" style="cursor:pointer;border-style:dashed;min-height:180px" data-act="add-goal" data-y="${y}">＋ Add a goal for ${y}</button>
-      </div>
-      ${linked.length ? `<div class="section-title row"><h2>🔗 Counted from habits</h2><span class="muted" style="font-size:.88rem">Updated automatically when you mark a habit Pass</span></div>
-        <div class="goals-grid">${linked.map(card).join('')}</div>` : ''}
+      ${linked.length ? `<div class="section-title"><h2>🔗 Counted from habits</h2><div class="muted" style="font-size:.85rem;margin-top:2px">Go up by 1 every day you mark the habit Pass</div></div>
+        <div class="goals-grid">${linked.map((g, i) => goalCard(g, manual.length + i)).join('')}</div>` : ''}
       ${archived.length ? `<div class="section-title row"><button class="btn ghost" data-act="toggle-archived-goals">${ui.showArchivedGoals ? '▾' : '▸'} Archived goals (${archived.length})</button></div>
-        ${ui.showArchivedGoals ? `<div class="goals-grid">${archived.map(card).join('')}</div>` : ''}` : ''}`;
+        ${ui.showArchivedGoals ? `<div class="goals-grid">${archived.map((g, i) => goalCard(g, i)).join('')}</div>` : ''}` : ''}`;
   }
 
   function goalForm(g, year) {
     const v = g || { name: '', target_value: '', current_value: 0, unit: '', currency: false, step: 1, year, description: '', habit_id: null };
     const linked = !!v.habit_id;
+    const icon0 = g ? goalIcon(g) : '🎯';
+    const icons = GOAL_EMOJI.includes(icon0) ? GOAL_EMOJI : [icon0, ...GOAL_EMOJI];
     const habitOpts = S.allHabits().filter(h => !h.archived_at || h.id === v.habit_id)
       .map(h => `<option value="${h.id}" ${h.id === v.habit_id ? 'selected' : ''}>${esc(h.icon + ' ' + h.name)}</option>`).join('');
     openDialog(`<h2>${g ? 'Edit goal' : 'New goal'}</h2>
       <label class="field">Name<input class="input" name="name" value="${esc(v.name)}" required placeholder="e.g. Read 6 books"></label>
+      <div class="field" style="display:flex;flex-direction:column;gap:6px;font-size:.85rem;color:var(--muted);font-weight:550">Icon
+        <input type="hidden" name="icon" value="${esc(icon0)}">
+        <div class="emoji-grid">${icons.map(x => `<button type="button" data-emoji="${x}" class="${x === icon0 ? 'on' : ''}">${x}</button>`).join('')}</div></div>
       <label class="field">Progress
         <select class="input" name="habit_id"><option value="">Update manually (+/−, enter values)</option>${habitOpts ? `<optgroup label="Count Pass days of a habit automatically">${habitOpts}</optgroup>` : ''}</select>
         <span class="faint link-hint" style="font-weight:400" ${linked ? '' : 'hidden'}>Every day you mark this habit Pass in the goal's year counts as 1. Habit statistics are not affected.</span></label>
@@ -508,7 +528,7 @@
         if (!Number.isFinite(cur)) return formErr(f, 'Current value must be a number.');
         if (!Number.isInteger(yr) || yr < 1900 || yr > 3000) return formErr(f, 'Please enter a valid year.');
         if (habit_id && target > C.daysInYear(yr)) return formErr(f, `${yr} has only ${C.daysInYear(yr)} days.`);
-        const data = { name, target_value: target, current_value: cur, unit: String(fd.get('unit') || '').trim(), currency: !habit_id && fd.get('currency') === 'on', step: step > 0 ? step : 1, year: yr, habit_id, description: String(fd.get('description') || '').trim() };
+        const data = { name, target_value: target, current_value: cur, unit: String(fd.get('unit') || '').trim(), currency: !habit_id && fd.get('currency') === 'on', step: step > 0 ? step : 1, year: yr, habit_id, icon: String(fd.get('icon') || ''), description: String(fd.get('description') || '').trim() };
         if (g && !habit_id && g.habit_id && !fd.has('current_value')) data.current_value = S.resolve(g).current_value; // unlinking keeps the count
         if (g) S.updateGoal(g.id, data); else S.addGoal(data);
         if (yr !== year) go(`goals?y=${yr}`);
@@ -584,11 +604,12 @@
     const row = (h, i, list) => `<div class="manage-row">
       <div class="habit-icon">${esc(h.icon)}</div>
       <div class="habit-main"><div class="habit-name">${esc(h.name)}</div><div class="habit-meta">Since ${fmtD(h.created_at)} · ${plural(n(h), 'record')}${h.archived_at ? ` · archived ${fmtD(h.archived_at)}` : ''}</div></div>
-      ${h.archived_at ? `<button class="btn sm" data-act="restore-habit" data-h="${h.id}">Reactivate</button><button class="btn sm danger" data-act="delete-habit" data-h="${h.id}">Delete…</button>`
-        : `<button class="btn icon sm" data-act="move-habit" data-h="${h.id}" data-d="-1" data-fk="u-${h.id}" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
-           <button class="btn icon sm" data-act="move-habit" data-h="${h.id}" data-d="1" data-fk="d-${h.id}" ${i === list.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
-           <button class="btn sm" data-act="edit-habit" data-h="${h.id}">Edit</button>
-           <button class="btn sm" data-act="archive-habit" data-h="${h.id}">Archive</button>`}
+      <div class="manage-actions">${h.archived_at ? `<button class="btn sm" data-act="restore-habit" data-h="${h.id}">Reactivate</button><button class="btn sm danger" data-act="delete-habit" data-h="${h.id}">Delete…</button>`
+        : `<button class="btn sm" data-act="edit-habit" data-h="${h.id}">Edit</button>
+           <button class="btn sm" data-act="archive-habit" data-h="${h.id}">Archive</button>
+           <span class="spacer"></span>
+           <button class="btn icon sm" data-act="move-habit" data-h="${h.id}" data-d="-1" data-fk="u-${h.id}" ${i === 0 ? 'disabled' : ''} title="Move up" aria-label="Move up">↑</button>
+           <button class="btn icon sm" data-act="move-habit" data-h="${h.id}" data-d="1" data-fk="d-${h.id}" ${i === list.length - 1 ? 'disabled' : ''} title="Move down" aria-label="Move down">↓</button>`}</div>
     </div>`;
     return `
       <div class="page-head"><div><h1>Manage habits</h1><div class="sub">Renaming or archiving never changes past records or statistics.</div></div>
@@ -677,7 +698,8 @@
         </div>
         <div class="card stack">
           <h2>${S.inTestPeriod() ? '🧪 Test mode' : 'Start over'}</h2>
-          ${S.inTestPeriod() ? `<div class="muted" style="font-size:.9rem">Until ${fmtD(st.testUntil)} everything is for trying things out. On the first open in ${Number(st.testUntil.slice(0, 4)) + 1} the app offers a fresh start: habits begin on 1 January, goals are created again at 0.</div>
+          ${S.inTestPeriod() ? `<div class="muted" style="font-size:.9rem">Until ${fmtD(st.testUntil)} everything is for trying things out. When you're happy with your habits and goals, start for real: they stay exactly as they are, only the test records are cleared.</div>
+            <button class="btn primary" data-act="start-real" style="align-self:flex-start">🚀 Start for real on ${fmtD(C.addDays(st.testUntil, 1), { day: 'numeric', month: 'short', year: 'numeric' })}…</button>
             <button class="btn" data-act="sample-data" style="align-self:flex-start">Fill this year with sample history</button>` : ''}
           <button class="btn danger" data-act="reset-all" style="align-self:flex-start">Reset all data…</button>
         </div>
@@ -820,7 +842,29 @@
       if (await confirmDialog('Fill with sample history?', `All habits get random Pass/Fail records from 1 January until yesterday, and their start date moves to 1 January. <b>Your current habit records are replaced.</b> You can undo this in Settings.`, 'Fill sample data')) { S.fillSampleData(); toast('Sample history added — have a look at Statistics'); }
     },
     'reset-all': () => resetDialog(),
+    'start-real': () => startRealDialog(),
   };
+
+  /** What "start for real" does, in plain words (used by the Settings button and the New Year dialog). */
+  const startRealList = start => {
+    const y = Number(start.slice(0, 4)), nh = S.activeHabits().length, ng = S.state.goals.filter(g => !g.archived_at).length;
+    return `<ul class="muted" style="margin:0;padding-left:20px;line-height:1.6">
+        <li>Your <b>${nh} habits</b> stay as they are and start counting on <b>${fmtD(start, { day: 'numeric', month: 'long', year: 'numeric' })}</b>.</li>
+        <li>Your goals stay as they are (names, icons, targets, 🔗 links), move to <b>${y}</b> and start at 0.</li>
+        <li><b>All test records are deleted</b>, and so are archived habits and goals.</li>
+        <li>Name, currency and theme stay. You can undo this in Settings.</li>
+      </ul>`;
+  };
+  function startRealDialog() {
+    const def = C.addDays(S.state.settings.testUntil || today(), 1);
+    openDialog(`<h2>🚀 Start for real</h2>${startRealList(def)}
+      <label class="field">Start date<input class="input" type="date" name="start" value="${def}" required></label>
+      <div class="actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Start for real</button></div>`,
+    { submit: (fd, a, f) => {
+        const s = String(fd.get('start') || ''); if (!C.isISODate(s)) return formErr(f, 'Pick a valid date.');
+        S.startForReal(s); ui.date = today(); toast('All set — see you on ' + fmtD(s, { day: 'numeric', month: 'long' })); go('today');
+      } });
+  }
 
   function resetDialog() {
     const t = today(), def = S.inTestPeriod() ? C.addDays(S.state.settings.testUntil, 1) : t;
@@ -838,15 +882,10 @@
     const year = Number(today().slice(0, 4)), start = `${year}-01-01`;
     openDialog(`<h2>🎉 Welcome to ${year}!</h2>
       <div>Your test period has ended. Start the year clean?</div>
-      <ul class="muted" style="margin:0;padding-left:20px;line-height:1.6">
-        <li>All test records and goals from ${year - 1} are removed.</li>
-        <li>Your 6 habits start counting on <b>1 January ${year}</b>, so you can still fill in the first days.</li>
-        <li>All goals are created for ${year} at 0. Goals marked 🔗 count from your habits automatically.</li>
-        <li>Name, currency, theme and backup file stay as they are. You can undo this in Settings.</li>
-      </ul>
+      ${startRealList(start)}
       <div class="actions"><button class="btn" value="keep">Keep my test data</button><button class="btn primary" value="fresh">Start fresh for ${year}</button></div>`,
     { submit: (fd, action) => {
-        if (action === 'fresh') { S.resetAll(start); toast(`Fresh start for ${year}`); go('today'); }
+        if (action === 'fresh') { S.startForReal(start); toast(`Fresh start for ${year}`); go('today'); }
         else if (action === 'keep') { S.keepTestData(); toast('Test data kept. You can still reset anytime in Settings.'); }
       } });
   }

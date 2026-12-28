@@ -68,7 +68,7 @@ eq('monthly: Nov (only archived habit active)', [months[10].passes, months[10].f
 eq('monthly: empty month pct null', months[0].pct, null);
 const bw = C.bestWorst(months);
 eq('best/worst month', [bw.best.month, bw.worst.month], [12, 11]);
-eq('heat levels', [C.heatLevel(null), C.heatLevel(80), C.heatLevel(79), C.heatLevel(49)], ['none', 'high', 'mid', 'low']);
+eq('heat levels', [C.heatLevel(null), C.heatLevel(80), C.heatLevel(79), C.heatLevel(60), C.heatLevel(59), C.heatLevel(50)], ['none', 'high', 'mid', 'mid', 'low', 'low']);
 eq('habit monthly breakdown range', C.habitMonthlyBreakdown(A, E, '2026-11-15', '2027-01-10', T).map(x => x.month), [11, 12, 1]);
 
 // Goals
@@ -142,6 +142,23 @@ Store.resetAll('2027-01-01');
 eq('resetAll: fresh habits from start date', [Store.state.habits.length, Store.state.habits[0].created_at, Object.keys(Store.state.entries).length], [6, '2027-01-01', 0]);
 eq('resetAll: 7 goals in 2027', [Store.state.goals.length, Store.state.goals.every(g => g.year === 2027 && g.current_value === 0)], [7, true]);
 eq('resetAll: keeps personal settings, ends test period', [Store.state.settings.name, Store.state.settings.currency, Store.state.settings.theme, Store.state.settings.freshStartDone], ['Me', 'HUF', 'dark', true]);
+
+// Start for real: keep the user's setup, clear the test records
+Store.state = StoreInternals.seed('2026-12-20'); Store.prevIndex = StoreInternals.indexState(Store.state);
+const sr = Store.state, srH = sr.habits[0], srArc = sr.habits[5], srLinked = sr.goals.find(g => g.habit_id === srArc.id) || sr.goals.find(g => g.habit_id);
+srH.name = 'My vitamins'; srH.icon = '🍊'; sr.goals[0].icon = '📕'; sr.goals[0].target_value = 12; sr.goals[1].current_value = 99;
+sr.entries[srH.id] = { '2026-12-01': 'pass', '2026-12-02': 'fail' };
+srArc.archived_at = '2026-12-10'; sr.goals[2].archived_at = '2026-12-11T00:00:00Z';
+const srLinkTo = srLinked.habit_id; srLinked.habit_id = srArc.id;
+Store.commit({ type: 'test' });
+Store.startForReal('2027-01-01');
+const sr2 = Store.state;
+eq('startForReal: keeps active habits as edited, drops archived', [sr2.habits.length, sr2.habits[0].name, sr2.habits[0].icon, sr2.habits.some(h => h.id === srArc.id)], [5, 'My vitamins', '🍊', false]);
+eq('startForReal: habits start on the date, no records left', [sr2.habits.every(h => h.created_at === '2027-01-01'), Object.keys(sr2.entries).length], [true, 0]);
+eq('startForReal: goals kept (icon, target), moved to 2027 at 0, archived dropped', [sr2.goals.length, sr2.goals[0].icon, sr2.goals[0].target_value, sr2.goals.every(g => g.year === 2027 && g.current_value === 0)], [6, '📕', 12, true]);
+eq('startForReal: goal linked to a dropped habit becomes manual', sr2.goals.find(g => g.id === srLinked.id).habit_id, null);
+eq('startForReal: test period over, no New Year dialog', [Store.inTestPeriod(), Store.freshStartDue()], [false, false]);
+eq('startForReal: removed records + habit are stamped for sync', [sr2.stamps.e[srH.id + '|2026-12-01'] > 0, sr2.deleted.h[srArc.id] > 0], [true, true]);
 
 
 // ======================= Sync (phone) =======================

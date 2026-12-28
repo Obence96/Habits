@@ -1,0 +1,269 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Tests</title>
+<style>body{font:14px system-ui;margin:20px} .ok{color:#0a7a2f} .bad{color:#c22;font-weight:bold}</style></head>
+<body><h1>Phone app tests</h1><pre id="out"></pre>
+<script>
+  // Isolation: replace localStorage with an in-memory one so this page can never touch real app data or logins.
+  (function () {
+    const mem = new Map();
+    const fake = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k), clear: () => mem.clear() };
+    try { Object.defineProperty(window, 'localStorage', { value: fake, configurable: true }); } catch (e) {}
+    window.__isolated = window.localStorage === fake;
+  })();
+</script>
+<script src="calc.js"></script>
+<script src="store.js"></script>
+<script src="sync.js"></script>
+<script>
+const C = Calc, out = [];
+let pass = 0, fail = 0;
+function eq(name, got, want) {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) { pass++; out.push('<span class="ok">✓ ' + name + '</span>'); }
+  else { fail++; out.push('<span class="bad">✗ ' + name + ' — got ' + g + ', want ' + w + '</span>'); }
+}
+const near = (a, b) => a !== null && Math.abs(a - b) < 1e-9;
+
+// Dates
+eq('addDays across month', C.addDays('2026-01-31', 1), '2026-02-01');
+eq('addDays across DST (Mar 29)', C.addDays('2026-03-28', 2), '2026-03-30');
+eq('addDays across DST (Oct 25)', C.addDays('2026-10-24', 2), '2026-10-26');
+eq('leap year', C.addDays('2028-02-28', 1), '2028-02-29');
+eq('isISODate rejects 2026-02-30', C.isISODate('2026-02-30'), false);
+eq('monthRange Feb', C.monthRange(2026, 2), { from: '2026-02-01', to: '2026-02-28' });
+
+// Habits
+const T = '2026-12-28';
+const A = { id: 'a', name: 'A', created_at: '2026-12-01', archived_at: null };
+const B = { id: 'b', name: 'B', created_at: '2026-12-20', archived_at: null };
+const Arch = { id: 'x', name: 'X', created_at: '2026-11-01', archived_at: '2026-11-30' };
+const E = {
+  a: { '2026-12-01': 'pass', '2026-12-02': 'pass', '2026-12-03': 'pass', '2026-12-04': 'fail', '2026-12-05': 'fail',
+       '2026-12-07': 'pass', '2026-12-26': 'pass', '2026-12-27': 'pass', '2026-11-15': 'pass', '2026-12-30': 'pass' },
+  b: { '2026-12-27': 'fail', '2026-12-28': 'pass' },
+  x: { '2026-11-10': 'pass', '2026-11-11': 'fail', '2026-12-05': 'pass' },
+};
+eq('pct formula 5/6', Math.round(C.pct(5, 1)), 83);
+eq('pct no data → null', C.pct(0, 0), null);
+eq('counts exclude pre-creation & future', C.habitCounts(A, E, '0000-01-01', T, T), { passes: 6, fails: 2, pct: 75 });
+eq('archived habit: entries after archive ignored', C.habitCounts(Arch, E, '0000-01-01', T, T), { passes: 1, fails: 1, pct: 50 });
+eq('totals = sum of entries, not avg of days', C.totals([A, B], E, '2026-12-01', T, T).pct, 7 / 10 * 100);
+const ds = C.dayStats([A, B, Arch], E, '2026-12-27');
+eq('dayStats 27th', [ds.total, ds.passed, ds.failed, ds.unrecorded, ds.pct], [2, 1, 1, 0, 50]);
+eq('dayStats before B existed', C.dayStats([A, B], E, '2026-12-10').total, 1);
+const s = C.streakInfo(A, E, '0000-01-01', T, T);
+eq('longest pass streak', [s.longestPass.length, s.longestPass.start, s.longestPass.end], [3, '2026-12-01', '2026-12-03']);
+eq('longest fail streak', s.longestFail.length, 2);
+eq('unrecorded day breaks streak (12-06 gap)', s.runs.find(r => r.start === '2026-12-07').length, 1);
+eq('current streak pending (today unrecorded, yesterday pass)', C.currentStreak(A, E, T), { length: 2, state: 'pending', end: '2026-12-27' });
+eq('current streak active', C.currentStreak(B, E, T), { length: 1, state: 'active', end: '2026-12-28' });
+eq('current streak after fail', C.currentStreak(B, E, '2026-12-27'), { length: 0, state: 'broken', end: '2026-12-27' });
+eq('current streak broken by gap', C.currentStreak(A, E, '2026-12-10'), { length: 1, state: 'broken', end: '2026-12-07' });
+eq('no records', C.currentStreak({ id: 'z', created_at: '2026-01-01' }, E, T).state, 'none');
+const series = C.dailySeries([A, B], E, '2026-12-26', T, T);
+eq('avg daily pct', C.avgDailyPct(series), (100 + 50 + 100) / 3);
+eq('series never includes future days', C.dailySeries([A], E, '2026-12-27', '2026-12-31', T).length, 2);
+const months = C.monthlyBreakdown([A, B, Arch], E, 2026, T);
+eq('monthly: Nov (only archived habit active)', [months[10].passes, months[10].fails], [1, 1]);
+eq('monthly: empty month pct null', months[0].pct, null);
+const bw = C.bestWorst(months);
+eq('best/worst month', [bw.best.month, bw.worst.month], [12, 11]);
+eq('heat levels', [C.heatLevel(null), C.heatLevel(80), C.heatLevel(79), C.heatLevel(49)], ['none', 'high', 'mid', 'low']);
+eq('habit monthly breakdown range', C.habitMonthlyBreakdown(A, E, '2026-11-15', '2027-01-10', T).map(x => x.month), [11, 12, 1]);
+
+// Goals
+eq('goal pct', C.goalPct({ target_value: 350, current_value: 127 }) .toFixed(2), '36.29');
+eq('goal zero target → null', C.goalPct({ target_value: 0, current_value: 5 }), null);
+eq('goal >100% not capped', C.goalPct({ target_value: 6, current_value: 9 }), 150);
+eq('goal done', [C.goalDone({ target_value: 6, current_value: 6 }), C.goalDone({ target_value: 0, current_value: 6 })], [true, false]);
+eq('decimal rounding', C.round6(0.1 + 0.2), 0.3);
+const gs = C.goalSummary([{ target_value: 6, current_value: 9 }, { target_value: 350, current_value: 0 }, { target_value: 0, current_value: 0 }]);
+eq('goal summary', [gs.count, gs.completed, gs.inProgress, gs.notStarted, gs.overall], [3, 1, 0, 2, 50]);
+
+// Independence: unlinked goals never depend on habit data; habit stats never depend on goals.
+const goals = [{ id: 'g', name: 'G', target_value: 6, current_value: 2, year: 2026 }];
+const r1 = C.yearReview([A, B], E, goals, 2026, T), r2 = C.yearReview([A, B], {}, goals, 2026, T);
+eq('unlinked goals independent of habit entries', JSON.stringify(r1.goals), JSON.stringify(r2.goals));
+const r3 = C.yearReview([A, B], E, [], 2026, T);
+eq('habit section independent of goals', JSON.stringify(r1.habits), JSON.stringify(r3.habits));
+eq('review best habit', r1.habits.bestHabit.habit.id, 'a');
+
+// Habit-linked goals
+const LG = { target_value: 265, current_value: 999, year: 2026, habit_id: 'a' };
+const li = C.linkedGoalInfo(LG, A, E, T);
+eq('linked: counts passes in year (ignores stored value, future, pre-start)', li.value, 6);
+eq('linked: days left incl. unrecorded today', li.daysLeft, 4);
+eq('linked: not reachable', [li.toGo, li.reachable], [259, false]);
+eq('linked: today already recorded → not counted as left', C.linkedGoalInfo({ ...LG, habit_id: 'b' }, B, E, T).daysLeft, 3);
+eq('linked: future year has all days left', C.linkedGoalInfo({ ...LG, year: 2028 }, A, E, T).daysLeft, 366);
+eq('linked: past year has none left', C.linkedGoalInfo({ ...LG, year: 2025 }, A, E, T).daysLeft, 0);
+eq('linked: other year counts nothing', C.linkedGoalInfo({ ...LG, year: 2027 }, A, E, T).value, 0);
+eq('daysInYear', [C.daysInYear(2026), C.daysInYear(2028)], [365, 366]);
+
+// Store validation
+const V = StoreInternals.validate;
+const seeded = StoreInternals.seed('2026-12-28');
+const byId = Object.fromEntries(seeded.habits.map(h => [h.id, h.name]));
+eq('seed: 6 habits, 7 goals for 2026', [seeded.habits.length, seeded.goals.length, seeded.goals[0].year], [6, 7, 2026]);
+eq('seed: linked goals → right habits & targets', seeded.goals.filter(g => g.habit_id).map(g => [g.name, byId[g.habit_id], g.target_value]),
+  [['Walk more – 6k steps', '6,000 steps', 265], ['Exercise more', 'Exercise at least 15 min', 135], ['Drink less soft drink', 'Drink only water', 235], ['Read / listen', 'Read / listen 10 min', 250]]);
+eq('seed in 2026 → test period', [seeded.settings.testUntil, seeded.settings.freshStartDone], ['2026-12-31', false]);
+const s27 = StoreInternals.seed('2026-12-28', '2027-01-01');
+eq('seed with start 2027-01-01', [s27.habits[0].created_at, s27.goals.every(g => g.year === 2027)], ['2027-01-01', true]);
+eq('seed in 2027 → no test period', [StoreInternals.seed('2027-01-03').settings.testUntil, StoreInternals.seed('2027-01-03').settings.freshStartDone], [null, true]);
+eq('seed validates', V(seeded).ok, true);
+eq('unknown habit_id on goal → unlinked', V({ habits: [A], goals: [{ id: 'g1', name: 'x', target_value: 1, current_value: 0, year: 2026, habit_id: 'nope' }] }).data.goals[0].habit_id, null);
+eq('rejects non-object', V(null).ok, false);
+eq('rejects duplicate habit ids', V({ habits: [A, A], goals: [] }).ok, false);
+eq('rejects entries for unknown habits', V({ habits: [A], goals: [], entries: { zzz: { '2026-01-01': 'pass' } } }).ok, false);
+eq('rejects bad status', V({ habits: [A], goals: [], entries: { a: { '2026-01-01': 'maybe' } } }).ok, false);
+eq('accepts array-form entries', V({ habits: [A], goals: [], entries: [{ habit_id: 'a', date: '2026-01-02', status: 'fail' }] }).data.entries, { a: { '2026-01-02': 'fail' } });
+
+// Store methods — persistence stubbed so this page never touches real data.
+Store.persist = () => true; Store.snapshot = () => {};
+const year = Number(C.todayISO().slice(0, 4));
+const v1 = JSON.parse(JSON.stringify(seeded)); v1.version = 1; v1.goals = v1.goals.filter(g => !g.habit_id); v1.settings = { theme: 'dark', name: 'Me', currency: 'HUF' };
+Store.state = V(v1).data; Store.migrate(1);
+eq('migrate v1 → adds 4 linked goals for this year', Store.state.goals.filter(g => g.habit_id && g.year === year).length, 4);
+eq('migrate: already current → no change', Store.migrate(3), false);
+const old = JSON.parse(JSON.stringify(seeded)); old.habits.find(h => h.name.startsWith('Read')).name = 'Read 10 min'; old.goals[0].name = 'Read 6 books'; old.habits[0].name = 'My own name';
+Store.state = V(old).data; Store.migrate(2);
+eq('migrate v2 → renames reading habit + goal, leaves others', [Store.state.habits.some(h => h.name === 'Read / listen 10 min'), Store.state.goals[0].name, Store.state.habits[0].name, Store.state.goals.filter(g => g.habit_id).length], [true, 'Read / listen to 6 books', 'My own name', 4]);
+Store.state = V(v1).data; Store.migrate(1);
+const walk = Store.state.goals.find(g => g.name.startsWith('Walk')), steps = Store.state.habits.find(h => h.name === '6,000 steps');
+steps.created_at = `${year}-01-01`;
+Store.state.entries[steps.id] = { [`${year}-01-02`]: 'pass', [`${year}-01-03`]: 'pass', [`${year}-01-04`]: 'fail' };
+eq('resolve linked goal from habit passes', Store.resolve(walk).current_value, 2);
+eq('stored value of linked goal untouched', walk.current_value, 0);
+eq('+/− ignored for linked goal', [Store.adjustGoal(walk.id, 1), walk.current_value], [false, 0]);
+Store.deleteHabit(steps.id);
+eq('deleting habit freezes count and unlinks', [walk.habit_id, walk.current_value], [null, 2]);
+Store.resetAll('2027-01-01');
+eq('resetAll: fresh habits from start date', [Store.state.habits.length, Store.state.habits[0].created_at, Object.keys(Store.state.entries).length], [6, '2027-01-01', 0]);
+eq('resetAll: 7 goals in 2027', [Store.state.goals.length, Store.state.goals.every(g => g.year === 2027 && g.current_value === 0)], [7, true]);
+eq('resetAll: keeps personal settings, ends test period', [Store.state.settings.name, Store.state.settings.currency, Store.state.settings.theme, Store.state.settings.freshStartDone], ['Me', 'HUF', 'dark', true]);
+
+
+// ======================= Sync (phone) =======================
+eq('test page isolated from real storage', window.__isolated, true);
+const { mergeStates, stable, syncable } = SyncInternals;
+const base = () => { const s = StoreInternals.seed('2026-12-28'), map = {}; s.habits.forEach((h, i) => { map[h.id] = 'h' + i; h.id = 'h' + i; }); s.goals.forEach((g, i) => { g.id = 'g' + i; if (g.habit_id) g.habit_id = map[g.habit_id]; }); return JSON.parse(JSON.stringify(s)); };
+const devA = base(), devB = JSON.parse(JSON.stringify(devA));
+devA.entries.h0 = { '2026-12-27': 'pass' }; devA.stamps.e['h0|2026-12-27'] = 100;
+devB.entries.h1 = { '2026-12-27': 'fail' }; devB.stamps.e['h1|2026-12-27'] = 120;
+let m = mergeStates(devA, devB);
+eq('merge: edits on different days/habits combine', [m.entries.h0['2026-12-27'], m.entries.h1['2026-12-27']], ['pass', 'fail']);
+devB.entries.h0 = { '2026-12-27': 'fail' }; devB.stamps.e['h0|2026-12-27'] = 200;
+eq('merge: same entry → newer wins', mergeStates(devA, devB).entries.h0['2026-12-27'], 'fail');
+eq('merge: newer wins regardless of order', mergeStates(devB, devA).entries.h0['2026-12-27'], 'fail');
+const devC = JSON.parse(JSON.stringify(devA)); delete devC.entries.h0['2026-12-27']; devC.stamps.e['h0|2026-12-27'] = 300;
+eq('merge: newer "unrecorded" beats older pass', (mergeStates(devA, devC).entries.h0 || {})['2026-12-27'], undefined);
+const devD = JSON.parse(JSON.stringify(devA)); devD.habits = devD.habits.filter(h => h.id !== 'h0'); devD.deleted.h.h0 = 500;
+m = mergeStates(devD, devA);
+eq('merge: deleted habit stays deleted, its entries dropped', [m.habits.some(h => h.id === 'h0'), !!m.entries.h0], [false, false]);
+const devE = JSON.parse(JSON.stringify(devA)); devE.habits.find(h => h.id === 'h0').name = 'Renamed later'; devE.stamps.h.h0 = 600;
+eq('merge: edit after delete keeps the habit', mergeStates(devD, devE).habits.find(h => h.id === 'h0').name, 'Renamed later');
+const devF = JSON.parse(JSON.stringify(devA)); devF.settings.currency = 'EUR'; devF.stamps.s = 50; const devG = JSON.parse(JSON.stringify(devA)); devG.settings.currency = 'HUF'; devG.stamps.s = 70;
+eq('merge: newer settings win', mergeStates(devF, devG).settings.currency, 'HUF');
+m = mergeStates(devA, devB);
+eq('merge: idempotent', stable(mergeStates(m, m)), stable(m));
+eq('merge: order-independent', stable(mergeStates(devA, devB)), stable(mergeStates(devB, devA)));
+const linkedG = devA.goals.find(g => g.habit_id);
+const devH = JSON.parse(JSON.stringify(devA)); devH.habits = devH.habits.filter(h => h.id !== linkedG.habit_id); devH.deleted.h[linkedG.habit_id] = 999;
+eq('merge: goal linked to a deleted habit gets unlinked', mergeStates(devH, devA).goals.find(g => g.id === linkedG.id).habit_id, null);
+
+// Store stamping (every change is recorded automatically)
+Store.persist = () => true; Store.snapshot = () => {};
+Store.state = StoreInternals.validate(base()).data; Store.prevIndex = StoreInternals.indexState(Store.state);
+eq('fresh seed is pristine', Store.state.pristine, true);
+Store.toggleStatus('h0', '2026-12-28', 'pass');
+eq('stamp: entry change recorded, no longer pristine', [typeof Store.state.stamps.e['h0|2026-12-28'], Store.state.pristine], ['number', false]);
+const t1 = Store.state.stamps.e['h0|2026-12-28'];
+Store.toggleStatus('h0', '2026-12-28', 'pass');
+eq('stamp: reset to unrecorded is recorded too', [Store.status('h0', '2026-12-28'), Store.state.stamps.e['h0|2026-12-28'] >= t1], [null, true]);
+Store.updateHabit('h1', { name: 'Walk' });
+eq('stamp: habit edit recorded', typeof Store.state.stamps.h.h1, 'number');
+Store.deleteGoal('g0');
+eq('stamp: deletion recorded', typeof Store.state.deleted.g.g0, 'number');
+const before = Object.keys(Store.state.stamps.h).length;
+Store.updateHabit('h1', { name: 'Walk' });
+eq('stamp: no change → nothing new stamped', Object.keys(Store.state.stamps.h).length, before);
+
+// deviceWins: cloud-only items are deleted everywhere
+const cloud = base(); cloud.habits.push({ id: 'cloudOnly', name: 'X', icon: 'x', created_at: '2026-01-01', archived_at: null, order: 99 });
+const dw = Sync.deviceWins(syncable(Store.state), cloud);
+eq('deviceWins: cloud-only habit tombstoned', typeof dw.deleted.h.cloudOnly, 'number');
+eq('deviceWins: result merges cleanly with the old cloud', mergeStates(cloud, dw).habits.some(h => h.id === 'cloudOnly'), false);
+
+// End-to-end sync against a fake Supabase (two devices, same account)
+(async () => {
+  const server = { row: null, writes: 0 };
+  const jsonRes = (status, body) => new Response(body === undefined ? '' : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  window.fetch = async (url, opts = {}) => {
+    const u = new URL(url), body = opts.body ? JSON.parse(opts.body) : null, method = opts.method || 'GET';
+    if (u.pathname === '/auth/v1/token') return body.password === 'secret123' ? jsonRes(200, { access_token: 'tok', refresh_token: 'ref', expires_in: 3600, user: { id: 'u1', email: body.email } }) : jsonRes(400, { error_description: 'Invalid login credentials' });
+    if (u.pathname === '/rest/v1/app_state') {
+      if (method === 'GET') return jsonRes(200, server.row ? [{ data: server.row.data, rev: server.row.rev }] : []);
+      if (method === 'POST') { if (server.row) return jsonRes(409, { message: 'duplicate' }); server.row = { data: body.data, rev: 1 }; server.writes++; return jsonRes(201, [server.row]); }
+      if (method === 'PATCH') { const rev = Number(u.searchParams.get('rev').slice(3)); if (!server.row || server.row.rev !== rev) return jsonRes(200, []); server.row = { data: body.data, rev: body.rev }; server.writes++; return jsonRes(200, [server.row]); }
+    }
+    return jsonRes(404, {});
+  };
+  Sync.setConn('https://fake.supabase.co', 'anon-key-anon-key-anon-key');
+  const device = { A: null, B: null };
+  const use = name => { // switch the singleton Store/Sync to a "device"
+    if (Store.state && device.cur) device[device.cur] = { state: Store.state, prev: Store.prevIndex, session: localStorage.getItem('habitTracker.session'), meta: localStorage.getItem('habitTracker.syncMeta') };
+    device.cur = name;
+    const d = device[name];
+    if (d) { Store.state = d.state; Store.prevIndex = d.prev; localStorage.setItem('habitTracker.session', d.session || 'null'); localStorage.setItem('habitTracker.syncMeta', d.meta || 'null'); if (!d.session) localStorage.removeItem('habitTracker.session'); }
+    else { Store.state = StoreInternals.validate(base()).data; Store.state.pristine = false; Store.prevIndex = StoreInternals.indexState(Store.state); localStorage.removeItem('habitTracker.session'); localStorage.removeItem('habitTracker.syncMeta'); }
+  };
+  try {
+    use('A');
+    Store.toggleStatus('h0', '2026-12-20', 'pass');
+    let wrong = null; try { await Sync.signIn('me@x.hu', 'nope'); } catch (e) { wrong = e.message; }
+    eq('e2e: wrong password rejected', wrong, 'Invalid login credentials');
+    await Sync.signIn('me@x.hu', 'secret123');
+    eq('e2e: device A uploads to empty cloud', [Sync.status, server.row && server.row.data.entries.h0['2026-12-20']], ['ok', 'pass']);
+
+    use('B'); // new phone: pristine default data
+    Store.state = StoreInternals.validate(StoreInternals.seed('2026-12-28')).data; Store.prevIndex = StoreInternals.indexState(Store.state);
+    await Sync.signIn('me@x.hu', 'secret123');
+    eq('e2e: fresh device B takes the cloud (no duplicate habits)', [Store.state.habits.length, Store.status('h0', '2026-12-20')], [6, 'pass']);
+    Store.toggleStatus('h1', '2026-12-21', 'fail'); await Sync.syncNow();
+
+    use('A'); // A edited offline meanwhile
+    Store.toggleStatus('h2', '2026-12-22', 'pass');
+    await Sync.syncNow();
+    eq('e2e: A gets B\'s change and keeps its own', [Store.status('h1', '2026-12-21'), Store.status('h2', '2026-12-22')], ['fail', 'pass']);
+    use('B'); await Sync.syncNow();
+    eq('e2e: B now has A\'s offline change', Store.status('h2', '2026-12-22'), 'pass');
+
+    // Conflict: someone writes between pull and update → retry and merge
+    use('A'); Store.toggleStatus('h3', '2026-12-23', 'pass');
+    const realUpdate = Sync.update.bind(Sync); let injected = false;
+    Sync.update = async (data, rev) => { if (!injected) { injected = true; const d = JSON.parse(JSON.stringify(server.row.data)); d.entries.h4 = { '2026-12-24': 'fail' }; d.stamps.e['h4|2026-12-24'] = Date.now(); server.row = { data: d, rev: server.row.rev + 1 }; } return realUpdate(data, rev); };
+    await Sync.syncNow(); Sync.update = realUpdate;
+    eq('e2e: concurrent write is merged, not lost', [Store.status('h3', '2026-12-23'), Store.status('h4', '2026-12-24'), server.row.data.entries.h3['2026-12-23'], server.row.data.entries.h4['2026-12-24']], ['pass', 'fail', 'pass', 'fail']);
+
+    // Habit deleted on A disappears on B
+    Store.deleteHabit('h5'); await Sync.syncNow();
+    use('B'); await Sync.syncNow();
+    eq('e2e: deletion syncs to the other device', Store.state.habits.some(h => h.id === 'h5'), false);
+
+    // Offline: change stays local, syncs later
+    const realFetch = window.fetch; window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    Store.toggleStatus('h0', '2026-12-25', 'fail'); await Sync.syncNow();
+    eq('e2e: offline → status offline, change kept locally', [Sync.status, Store.status('h0', '2026-12-25')], ['offline', 'fail']);
+    window.fetch = realFetch; await Sync.syncNow();
+    eq('e2e: back online → pushed', [Sync.status, server.row.data.entries.h0['2026-12-25']], ['ok', 'fail']);
+  } catch (e) { eq('e2e crashed: ' + e.message, false, true); console.error(e); }
+  finish();
+})();
+
+function finish() {
+document.getElementById('out').innerHTML = out.join('\n');
+document.title = fail ? `FAIL ${fail}` : `PASS ${pass}`;
+document.body.insertAdjacentHTML('afterbegin', `<h2 id="result" class="${fail ? 'bad' : 'ok'}">${fail ? 'FAILED ' + fail : 'ALL PASSED'} (${pass} passed)</h2>`);
+}
+</script></body></html>

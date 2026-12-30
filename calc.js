@@ -216,6 +216,9 @@
     return { expected, diff: value - expected, daysLeft, perWeek: daysLeft > 0 ? (toGo / daysLeft) * 7 : null };
   }
 
+  /** For a needed rate below 1 a week: "1 every N weeks" (N rounded, at least 1). null otherwise. */
+  const everyNWeeks = perWeek => (perWeek > 0 && perWeek < 1 ? Math.max(1, Math.round(1 / perWeek)) : null);
+
   // ---------- Year-End Review (two independent sections) ----------
   function yearReview(habits, entries, goals, year, today) {
     const r = yearRange(year);
@@ -238,6 +241,6 @@
     pad, toISO, parseISO, todayISO, addDays, daysBetween, isISODate, monthRange, yearRange, minDate, maxDate, eachDay,
     isActiveOn, pct, habitCounts, totals, dayStats, dailySeries, avgDailyPct, periodStats, monthlyBreakdown, bestWorst,
     streakInfo, currentStreak, bestAcross, habitYearlyBreakdown, habitMonthlyBreakdown, heatLevel, barLevel,
-    round6, goalPct, goalDone, goalSummary, yearReview, daysInYear, linkedGoalInfo, goalPace,
+    round6, goalPct, goalDone, goalSummary, yearReview, daysInYear, linkedGoalInfo, goalPace, everyNWeeks,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

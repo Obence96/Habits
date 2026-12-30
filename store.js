@@ -22,6 +22,17 @@
     ['Drink less soft drink', 'Drink only water', 235],
     ['Read / listen', 'Read / listen 10 min', 250],
   ];
+  // The user's 2026 results from their previous app (habit-style results are stored as 2026 goals of 365 days).
+  const HISTORY_2026 = [
+    { name: 'Walk more – 6k steps', target: 265, value: 271, unit: 'days', match: (g, h) => /step|walk/i.test(h || g.name) },
+    { name: 'Exercise more', target: 135, value: 122, unit: 'days', match: (g, h) => /exercis/i.test(h || g.name) },
+    { name: 'Drink less soft drink', target: 235, value: 238, unit: 'days', match: (g, h) => /water|soft|drink/i.test(h || g.name) },
+    { name: 'Read / listen', target: 250, value: 194, unit: 'days', match: (g, h) => !!g.habit_id && /read|listen/i.test(h) },
+    { name: 'Run 300 km', target: 300, value: 306, unit: 'km', match: g => !g.habit_id && /run|\bkm\b/i.test(g.name + ' ' + g.unit) },
+    { name: 'Earn 500k', target: 500000, value: 90000, unit: '', currency: true, step: 1000, match: g => !g.habit_id && (g.currency || /earn/i.test(g.name)) },
+    { name: 'Multivitamin', target: 365, value: 353, unit: 'days', habit: /vitamin/i },
+    { name: 'Healthy kcal intake', target: 365, value: 220, unit: 'days', habit: /kcal/i },
+  ];
   const linkedGoals = (habits, year, startOrder) => LINKED
     .map(([name, habitName, target]) => [name, habits.find(h => h.name === habitName), target])
     .filter(([, h]) => h)
@@ -94,6 +105,7 @@
         step: Number(g.step) > 0 ? Number(g.step) : 1, year: y, description: typeof g.description === 'string' ? g.description : '',
         habit_id: typeof g.habit_id === 'string' && ids.has(g.habit_id) ? g.habit_id : null,
         icon: typeof g.icon === 'string' && g.icon.length <= 16 ? g.icon : '',
+        series: typeof g.series === 'string' && g.series.length <= 80 ? g.series : '', // same goal across years (for comparison)
         created_at: g.created_at || nowISO(), archived_at: g.archived_at || null, order: Number.isFinite(g.order) ? g.order : i });
     });
 
@@ -106,6 +118,7 @@
       lastBackupAt: s.lastBackupAt || null,
       testUntil: C.isISODate(s.testUntil) ? s.testUntil : null,
       freshStartDone: !!s.freshStartDone,
+      history2026: !!s.history2026,
     };
     // Sync bookkeeping: when each item last changed, and which items were deleted (so deletions sync too).
     const num = o => { const out = {}; for (const k in (o && typeof o === 'object' ? o : {})) if (Number.isFinite(o[k])) out[k] = o[k]; return out; };
@@ -216,6 +229,31 @@
       fresh.settings = { ...fresh.settings, theme: keep.theme, currency: keep.currency, name: keep.name, csvSeparator: keep.csvSeparator,
         lastBackupAt: keep.lastBackupAt, testUntil: null, freshStartDone: true };
       this.state = fresh;
+      return this.commit({ type: 'import' });
+    },
+    /** One-time setup for the real start: ends the test period (start 1 Jan 2027) and adds the 2026 results
+        from the user's previous app as 2026 goals. Each is linked (series) to its 2027 goal or its habit for comparison. */
+    prepare2027() {
+      if (this.state.settings.history2026) return false;
+      if (this.inTestPeriod()) { this.startForReal('2027-01-01'); }
+      const s = this.state, pool = s.goals.filter(g => g.year === 2027 && !g.archived_at);
+      const hName = g => { const h = g.habit_id && this.habit(g.habit_id); return h ? h.name : ''; };
+      let order = Math.max(-1, ...s.goals.map(g => g.order)) + 1;
+      for (const x of HISTORY_2026) {
+        let series = '', icon = '';
+        if (x.habit) {
+          const h = s.habits.find(h => !h.archived_at && x.habit.test(h.name));
+          if (h) { series = 'h:' + h.id; icon = h.icon; }
+        } else {
+          const m = pool.find(g => x.match(g, hName(g)));
+          if (m) { pool.splice(pool.indexOf(m), 1); m.series = m.series || m.id; series = m.series; icon = m.icon || (this.habit(m.habit_id) || {}).icon || ''; }
+        }
+        const id = uid() + 'p' + order;
+        s.goals.push({ id, name: x.name, target_value: x.target, current_value: x.value, unit: x.unit, currency: !!x.currency, step: x.step || 1,
+          year: 2026, habit_id: null, description: 'From your previous app', icon, series: series || id,
+          created_at: '2026-01-01T12:00:00.000Z', archived_at: null, order: order++ });
+      }
+      s.settings.history2026 = true;
       return this.commit({ type: 'import' });
     },
     keepTestData() { this.state.settings.freshStartDone = true; return this.commit({ type: 'settings' }); },
@@ -362,5 +400,5 @@
   };
 
   root.Store = Store;
-  root.StoreInternals = { seed, validate, indexState, KEY, SNAPSHOT_KEY, TEST_UNTIL, LINKED };
+  root.StoreInternals = { seed, validate, indexState, KEY, SNAPSHOT_KEY, TEST_UNTIL, LINKED, HISTORY_2026 };
 })(window);

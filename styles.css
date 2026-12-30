@@ -428,3 +428,5 @@ h1 { font-size: 1.5rem; }
 .chart .bar.lv-low { fill: var(--heat-low); }
 /* Today's 7-day bar while habits are still open */
 .lv-prog { background: var(--accent); }
+.goal-prev { font-size: .8rem; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; }
+.tbl .pf-pass { color: var(--pass-ink); font-weight: 600; } .tbl .pf-fail { color: var(--fail-ink); font-weight: 600; }

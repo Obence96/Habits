@@ -360,6 +360,13 @@
       </div>`;
   }
 
+  /** Results from before tracking started here (e.g. 2026 from the previous app): goals of this habit's series, or of a goal linked to it. */
+  function earlierLine(h) {
+    const start = Number(h.created_at.slice(0, 4)), gs = S.state.goals;
+    const keys = new Set(['h:' + h.id, ...gs.filter(g => g.habit_id === h.id && g.series).map(g => g.series)]);
+    const list = gs.filter(g => !g.habit_id && g.series && keys.has(g.series) && g.year < start && !g.archived_at).sort((a, b) => a.year - b.year);
+    return list.length ? `<div class="sub">${list.map(g => `${g.year}: <b class="num">${fmtN(g.current_value)}</b> ${esc(unitOf(g))}`).join(' · ')}</div>` : '';
+  }
   function viewHabit(r) {
     const h = S.habit(r.arg);
     if (!h) return `<div class="empty">Habit not found. <a href="#/stats">Back to statistics</a></div>`;
@@ -380,7 +387,7 @@
     return `
       <div class="page-head">
         <div class="row" style="gap:14px"><div class="habit-icon" style="width:52px;height:52px;font-size:26px">${esc(h.icon)}</div>
-          <div><h1>${esc(h.name)}</h1><div class="sub">Tracking since ${fmtD(h.created_at)}${h.archived_at ? ` · archived ${fmtD(h.archived_at)}` : ''}</div></div></div>
+          <div><h1>${esc(h.name)}</h1><div class="sub">Tracking since ${fmtD(h.created_at)}${h.archived_at ? ` · archived ${fmtD(h.archived_at)}` : ''}</div>${earlierLine(h)}</div></div>
         <div class="row"><select class="input" data-change="switch-habit" aria-label="Switch habit">${opts}</select><button class="btn" data-act="edit-habit" data-h="${h.id}">Edit</button><a class="btn ghost" href="#/stats">← Statistics</a></div>
       </div>
       <div class="row" style="margin-bottom:16px">
@@ -439,13 +446,13 @@
   // =====================================================================
   // Each goal gets its own colour (by position on the page) and an icon: chosen one → linked habit's icon → a guess from the name.
   const GOAL_COLORS = ['#257de0', '#7950f2', '#f08c00', '#1098ad', '#e64980', '#74b816'];
-  const GOAL_EMOJI = '🎯 📚 🏃 💰 🚶 💪 🥤 ✈️ 🏆 🎓 🏠 🏔️ 🚴 🏊 🧘 🎸 🎨 💻 ✍️ 🌱 ❤️ 🍎 😴 💧 👟 📖 🏋️ 🥗 💊 🧠 🙏 🐕 🌞 📵 🚭 🍷 ☕ 💶 🎁 ⭐'.split(' ');
+  const GOAL_EMOJI = '🎯 📚 🏃 💰 🚶 💪 🥤 ✈️ 🏆 🎓 🏠 🏔️ 🚴 🏊 🧘 🎸 🎨 💻 ✍️ 🌱 ❤️ 🩸 🍎 😴 💧 👟 📖 🏋️ 🥗 💊 🧠 🙏 🐕 🌞 📵 🚭 🍷 ☕ 💶 🎁 ⭐'.split(' ');
   function goalIcon(g) {
     if (g.icon) return g.icon;
     const h = g.habit_id && S.habit(g.habit_id);
     if (h) return h.icon;
     const n = g.name.toLowerCase();
-    const guess = [[/book|read|listen/, '📚'], [/run|marathon|km\b/, '🏃'], [/earn|save|money|invest|salary/, '💰'], [/walk|step/, '🚶'],
+    const guess = [[/plasma|blood|donat/, '🩸'], [/book|read|listen/, '📚'], [/run|marathon|km\b/, '🏃'], [/earn|save|money|invest|salary/, '💰'], [/walk|step/, '🚶'],
       [/exercise|gym|workout|train/, '💪'], [/drink|soda|soft/, '🥤'], [/travel|trip|visit/, '✈️'], [/bike|cycl/, '🚴'], [/swim/, '🏊']];
     const hit = guess.find(([re]) => re.test(n));
     return hit ? hit[1] : (g.currency ? '💰' : '🎯');
@@ -463,8 +470,23 @@
     const amt = v => (g.linked ? plural(Math.abs(v), 'day') : `${fmtN(Math.abs(v), dec)}${u ? ' ' + esc(u) : ''}`);
     if (d === 0) return '<span class="pace on">● On pace</span>';
     if (d > 0) return `<span class="pace ahead">▲ ${amt(d)} ahead of pace</span>`;
-    const w = pace.perWeek, need = w === null ? '' : ` · need ${fmtN(w, w < 10 ? 1 : 0)}${g.linked ? ' days' : u ? ' ' + esc(u) : ''} / week`;
+    // Small targets (less than 1 a week needed) read better as "1 every N weeks".
+    const w = pace.perWeek, n = C.everyNWeeks(w);
+    const need = w === null || w <= 0 ? '' : n ? ` · need 1 every ${n === 1 ? 'week' : n + ' weeks'}`
+      : ` · need ${fmtN(w, w < 10 ? 1 : 0)}${g.linked ? ' days' : u ? ' ' + esc(u) : ''} / week`;
     return `<span class="pace behind">▼ ${amt(d)} behind${need}</span>`;
+  }
+  /** The same goal one year earlier (linked by series), resolved. */
+  function prevGoal(g) {
+    if (!g.series) return null;
+    const p = S.state.goals.find(x => x.series === g.series && x.year === g.year - 1 && !x.archived_at);
+    return p ? S.resolve(p) : null;
+  }
+  function prevLine(g) {
+    const p = prevGoal(g);
+    if (!p) return '';
+    const pp = C.goalPct(p);
+    return `<div class="goal-prev">${p.year}: <b class="num">${fmtN(p.current_value)}</b> / ${fmtN(p.target_value)} ${esc(unitOf(p))}${pp === null ? '' : ` · ${fmtP(pp)}`}${C.goalDone(p) ? ' ✓' : ''}</div>`;
   }
   function goalCard(g, i = 0) {
     const p = C.goalPct(g), done = C.goalDone(g), u = unitOf(g);
@@ -488,6 +510,7 @@
       <div class="progress" data-tip="${esc(p === null ? 'No target' : fmtN(p, 1) + '%')}"><i style="width:${p === null ? 0 : Math.min(100, p)}%"></i></div>
       <div class="goal-foot ${done ? 'is-done' : ''}">${foot}</div>
       ${pace ? `<div class="goal-pace">${paceText(g, pace, u)}</div>` : ''}
+      ${prevLine(g)}
       ${g.archived_at ? `<div class="goal-actions"><button class="btn sm" data-act="restore-goal" data-g="${g.id}">Restore</button><button class="btn sm danger" data-act="delete-goal" data-g="${g.id}">Delete</button></div>` : g.linked ? '' : `
       <div class="goal-actions">
         <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="-1" data-fk="gm-${g.id}" aria-label="Decrease by ${fmtN(g.step)}">−${stepLbl()}</button>
@@ -614,6 +637,10 @@
     const entryYears = Object.values(S.state.entries).flatMap(e => Object.keys(e).map(d => Number(d.slice(0, 4))));
     const years = [...new Set([...entryYears, ...S.goalYears(), thisYear(), y])].sort();
     const hb = x => (x ? `${esc(x.habit.icon + ' ' + x.habit.name)}` : '—');
+    // Compared with the same goal one year earlier (linked by series).
+    const anyPrev = G.list.some(g => prevGoal(g));
+    const vsPrev = g => { const q = prevGoal(g); if (!q) return '<span class="faint">—</span>'; const d = C.round6(Number(g.current_value) - Number(q.current_value));
+      return `<span class="${d > 0 ? 'pf-pass' : d < 0 ? 'pf-fail' : 'faint'}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtN(Math.abs(d))}</span>`; };
     return `
       <div class="page-head">
         <div><h1>Year in review · ${y}</h1><div class="sub">Habit statistics and yearly goals for the whole year. Goals marked 🔗 are counted from a habit.</div></div>
@@ -641,8 +668,8 @@
         ${tile('Incomplete', G.incomplete.length)}
         ${tile('Overall progress', fmtP(G.summary.overall), 'each goal counts up to 100%')}
       </div>
-      <div class="card" style="margin-top:16px">${G.list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Goal</th><th class="r">Result</th><th class="r">Progress</th><th style="width:30%"></th><th>Status</th></tr></thead><tbody>
-        ${G.list.map(g => { const p = C.goalPct(g); return `<tr><td><b>${g.linked ? "🔗 " : ""}${esc(g.name)}</b></td><td class="r num">${fmtN(g.current_value)} / ${fmtN(g.target_value)} ${esc(unitOf(g))}</td><td class="r"><b>${fmtP(p)}</b></td><td>${minibar(p)}</td><td>${C.goalDone(g) ? '<span class="badge pass">✓ Achieved</span>' : '<span class="badge">Not reached</span>'}</td></tr>`; }).join('')}
+      <div class="card" style="margin-top:16px">${G.list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Goal</th><th class="r">Result</th>${anyPrev ? `<th class="r">vs ${y - 1}</th>` : ''}<th class="r">Progress</th><th style="width:30%"></th><th>Status</th></tr></thead><tbody>
+        ${G.list.map(g => { const p = C.goalPct(g); return `<tr><td><b>${g.linked ? "🔗 " : ""}${esc(g.name)}</b></td><td class="r num">${fmtN(g.current_value)} / ${fmtN(g.target_value)} ${esc(unitOf(g))}</td>${anyPrev ? `<td class="r num">${vsPrev(g)}</td>` : ''}<td class="r"><b>${fmtP(p)}</b></td><td>${minibar(p)}</td><td>${C.goalDone(g) ? '<span class="badge pass">✓ Achieved</span>' : '<span class="badge">Not reached</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>` : `<div class="empty">No goals for ${y}.</div>`}</div>`;
   }
 
@@ -930,6 +957,7 @@
 
   /** First open after the test period: offer a clean start for the new year. */
   function maybeOfferFreshStart() {
+    if (!S.state.settings.history2026) { S.prepare2027(); ui.date = today(); return; } // one-time real start + 2026 results
     if (!S.freshStartDue() || dlg.open) return;
     const year = Number(today().slice(0, 4)), start = `${year}-01-01`;
     openDialog(`<h2>🎉 Welcome to ${year}!</h2>

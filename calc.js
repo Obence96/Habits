@@ -197,6 +197,23 @@
     return { value, daysLeft, toGo, reachable: toGo <= daysLeft, daysInYear: daysInYear(g.year) };
   }
 
+  /**
+   * Pace: where a goal would be today if its target were spread evenly from `start` (1 Jan, or a later
+   * habit/goal start) to 31 Dec. Days before today count as used; today counts only if todayDone.
+   * Returns null outside that window or without a target.
+   */
+  function goalPace(g, value, today, { start = null, todayDone = false } = {}) {
+    const r = yearRange(g.year), target = Number(g.target_value);
+    const from = start && start > r.from ? start : r.from;
+    if (!(target > 0) || from > r.to || today < from || today > r.to) return null;
+    const total = daysBetween(from, r.to) + 1;
+    const elapsed = daysBetween(from, today) + (todayDone ? 1 : 0);
+    const daysLeft = total - elapsed;
+    const expected = (target * elapsed) / total;
+    const toGo = Math.max(0, target - value);
+    return { expected, diff: value - expected, daysLeft, perWeek: daysLeft > 0 ? (toGo / daysLeft) * 7 : null };
+  }
+
   // ---------- Year-End Review (two independent sections) ----------
   function yearReview(habits, entries, goals, year, today) {
     const r = yearRange(year);
@@ -219,6 +236,6 @@
     pad, toISO, parseISO, todayISO, addDays, daysBetween, isISODate, monthRange, yearRange, minDate, maxDate, eachDay,
     isActiveOn, pct, habitCounts, totals, dayStats, dailySeries, avgDailyPct, periodStats, monthlyBreakdown, bestWorst,
     streakInfo, currentStreak, bestAcross, habitYearlyBreakdown, habitMonthlyBreakdown, heatLevel,
-    round6, goalPct, goalDone, goalSummary, yearReview, daysInYear, linkedGoalInfo,
+    round6, goalPct, goalDone, goalSummary, yearReview, daysInYear, linkedGoalInfo, goalPace,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

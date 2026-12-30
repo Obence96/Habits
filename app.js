@@ -18,7 +18,7 @@
   const thisYear = () => Number(today().slice(0, 4));
   const EMOJI = '💊 👟 📖 🏋️ 💧 🥗 🧘 🏃 🚴 🏊 😴 🛏️ 🧠 ✍️ 📵 🍎 🥦 🚭 🍷 ☕ 🦷 🧴 🌞 🚶 🎸 🎨 💻 📚 🙏 ❤️ 💪 🧹 💰 📝 🌱 🐕 🧊 🍵 ⏰ ✅'.split(' ');
 
-  const ui = { date: today(), lastToday: today(), flash: null, showArchivedGoals: false, backupDismissed: false };
+  const ui = { date: today(), lastToday: today(), flash: null, showArchivedGoals: false, backupDismissed: false, calYear: {} };
 
   function toast(msg, err = false) {
     const t = document.createElement('div');
@@ -392,6 +392,7 @@
         ${tile('Longest success streak', runText(s.longestPass), runHint(s.longestPass))}
         ${tile('Longest failure streak', runText(s.longestFail), runHint(s.longestFail))}
       </div>
+      ${habitYearCal(h)}
       <div class="card" style="margin-top:16px"><div class="card-head"><h2>Monthly success</h2>${clipped ? '<span class="muted" style="font-size:.85rem">Last 24 months of the range</span>' : ''}</div>
         ${barChart(months.map(x => ({ label: monthName(x.month, 'short') + (months.length > 12 || x.month === 1 ? " '" + String(x.year).slice(2) : ''), value: x.pct, tip: countsTip(`${monthName(x.month)} ${x.year}`, x) })), 'Monthly success')}</div>
       <div class="grid grid-2e" style="margin-top:16px">
@@ -399,6 +400,34 @@
         <div class="card"><div class="card-head"><h2>By month</h2></div><div style="max-height:320px;overflow:auto"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Month</th><th class="r">Success</th><th class="r">Pass</th><th class="r">Fail</th></tr></thead><tbody>
           ${months.slice().reverse().map(x => `<tr><td>${monthName(x.month)} ${x.year}</td><td class="r"><b>${fmtP(x.pct)}</b></td><td class="r">${x.passes}</td><td class="r">${x.fails}</td></tr>`).join('')}</tbody></table></div></div></div>
       </div>`;
+  }
+
+  /** One habit's whole year at a glance: 12 small month grids, every day Pass / Fail / not recorded. */
+  function habitYearCal(h) {
+    const t = today(), e = S.state.entries[h.id] || {};
+    const minY = Number(h.created_at.slice(0, 4));
+    const maxY = Math.max(minY, Number((h.archived_at && h.archived_at < t ? h.archived_at : t).slice(0, 4)));
+    const y = Math.min(maxY, Math.max(minY, ui.calYear[h.id] || maxY));
+    const day = d => fmtD(d, { weekday: 'short', day: 'numeric', month: 'short' });
+    let months = '';
+    for (let m = 1; m <= 12; m++) {
+      const r = C.monthRange(y, m);
+      let cells = '<b></b>'.repeat((C.parseISO(r.from).getDay() + 6) % 7);
+      C.eachDay(r.from, r.to, d => {
+        const s = e[d], off = d > t || !C.isActiveOn(h, d);
+        const cls = off ? 'x' : s === 'pass' ? 'p' : s === 'fail' ? 'f' : 'n';
+        const what = d > t ? 'Future' : off ? 'Not tracked' : s === 'pass' ? '✓ Pass' : s === 'fail' ? '✕ Fail' : 'Not recorded';
+        cells += `<i class="${cls}${d === t ? ' t' : ''}" data-tip="${esc(day(d) + '\n' + what)}"></i>`;
+      });
+      months += `<div class="ycal-m"><div class="mn">${monthName(m, 'short')}</div><div class="ycal-g">${cells}</div></div>`;
+    }
+    const c = C.habitCounts(h, S.state.entries, `${y}-01-01`, `${y}-12-31`, t);
+    const nav = (n, l) => `<button class="btn icon sm" data-act="cal-year" data-h="${h.id}" data-y="${y + n}" ${y + n < minY || y + n > maxY ? 'disabled' : ''} aria-label="${l}">${n < 0 ? '‹' : '›'}</button>`;
+    return `<div class="card" style="margin-top:16px">
+      <div class="card-head"><h2>Calendar</h2><div class="row" style="gap:6px">${nav(-1, 'Previous year')}<b class="num">${y}</b>${nav(1, 'Next year')}</div></div>
+      <div class="ycal">${months}</div>
+      <div class="ycal-legend"><span><i class="p"></i>Pass ${c.passes}</span><span><i class="f"></i>Fail ${c.fails}</span><span><i></i>Not recorded</span></div>
+    </div>`;
   }
 
   // =====================================================================
@@ -417,8 +446,25 @@
     const hit = guess.find(([re]) => re.test(n));
     return hit ? hit[1] : (g.currency ? '💰' : '🎯');
   }
+  /** Pace for a goal card: linked goals start with their habit; manual goals with the goal's creation day. */
+  function paceOf(g) {
+    const t = today();
+    if (g.linked) return g.habit ? C.goalPace(g, Number(g.current_value), t, { start: g.habit.created_at, todayDone: !!S.status(g.habit.id, t) }) : null;
+    const c = String(g.created_at || '').slice(0, 10);
+    return C.goalPace(g, Number(g.current_value), t, { start: C.isISODate(c) ? c : null });
+  }
+  function paceText(g, pace, u) {
+    const dec = g.linked || Number(g.target_value) >= 100 ? 0 : 1, f = 10 ** dec;
+    const d = Math.round(pace.diff * f) / f;
+    const amt = v => (g.linked ? plural(Math.abs(v), 'day') : `${fmtN(Math.abs(v), dec)}${u ? ' ' + esc(u) : ''}`);
+    if (d === 0) return '<span class="pace on">● On pace</span>';
+    if (d > 0) return `<span class="pace ahead">▲ ${amt(d)} ahead of pace</span>`;
+    const w = pace.perWeek, need = w === null ? '' : ` · need ${fmtN(w, w < 10 ? 1 : 0)}${g.linked ? ' days' : u ? ' ' + esc(u) : ''} / week`;
+    return `<span class="pace behind">▼ ${amt(d)} behind${need}</span>`;
+  }
   function goalCard(g, i = 0) {
     const p = C.goalPct(g), done = C.goalDone(g), u = unitOf(g);
+    const pace = !g.archived_at && !done && p !== null && (!g.linked || g.info.reachable) ? paceOf(g) : null;
     const fl = ui.flash === g.id ? ' pop' : '';
     const sub = g.linked ? `Counted from ${g.habit ? `<a href="#/habit/${g.habit.id}">${esc(g.habit.icon + ' ' + g.habit.name)}</a>` : 'a deleted habit'}` : esc(g.description || '');
     const foot = g.archived_at ? 'Archived'
@@ -437,6 +483,7 @@
         <div class="goal-pct num">${p === null ? '—' : fmtP(p)}</div></div>
       <div class="progress" data-tip="${esc(p === null ? 'No target' : fmtN(p, 1) + '%')}"><i style="width:${p === null ? 0 : Math.min(100, p)}%"></i></div>
       <div class="goal-foot ${done ? 'is-done' : ''}">${foot}</div>
+      ${pace ? `<div class="goal-pace">${paceText(g, pace, u)}</div>` : ''}
       ${g.archived_at ? `<div class="goal-actions"><button class="btn sm" data-act="restore-goal" data-g="${g.id}">Restore</button><button class="btn sm danger" data-act="delete-goal" data-g="${g.id}">Delete</button></div>` : g.linked ? '' : `
       <div class="goal-actions">
         <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="-1" data-fk="gm-${g.id}" aria-label="Decrease by ${fmtN(g.step)}">−${stepLbl()}</button>
@@ -780,6 +827,7 @@
     'goto-day': el => { ui.date = el.dataset.date; if (route().name !== 'today') go('today'); else render(); },
     'open-habit': el => go('habit/' + el.dataset.h),
     'open-month': el => go(`stats/month?y=${el.dataset.y}&m=${el.dataset.m}`),
+    'cal-year': el => { ui.calYear[el.dataset.h] = Number(el.dataset.y); render(); },
     'dismiss-backup': () => { ui.backupDismissed = true; render(); },
     'export-json': exportJson,
     'export-csv-entries': exportCsvEntries,

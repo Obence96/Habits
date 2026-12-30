@@ -421,3 +421,10 @@ h1 { font-size: 1.5rem; }
 .ycal-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .78rem; color: var(--muted); margin-top: 12px; }
 .ycal-legend span { display: flex; align-items: center; gap: 5px; }
 .ycal-legend i { width: 10px; display: inline-block; }
+
+/* Bar charts coloured like the calendar (lenient cut-offs, see Calc.barLevel) */
+.chart .bar.lv-high { fill: var(--heat-high); }
+.chart .bar.lv-mid { fill: var(--heat-mid); }
+.chart .bar.lv-low { fill: var(--heat-low); }
+/* Today's 7-day bar while habits are still open */
+.lv-prog { background: var(--accent); }

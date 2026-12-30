@@ -131,7 +131,7 @@
       const x = left + i * slot, bw = Math.min(26, slot * 0.6), bx = x + (slot - bw) / 2;
       s += `<g class="col" data-tip="${esc(it.tip)}"><rect class="colbg" x="${x + 2}" y="${top}" width="${slot - 4}" height="${ph}" rx="6"/>`;
       if (it.value === null) s += `<text class="nodata" x="${x + slot / 2}" y="${top + ph - 6}" text-anchor="middle">–</text>`;
-      else { const h = Math.max(2, (ph * Math.min(it.value, 100)) / 100); s += `<path class="bar" d="${roundTop(bx, top + ph - h, bw, h, 4)}"/>`; }
+      else { const h = Math.max(2, (ph * Math.min(it.value, 100)) / 100); s += `<path class="bar lv-${C.barLevel(it.value)}" d="${roundTop(bx, top + ph - h, bw, h, 4)}"/>`; }
       s += `<text class="axis-text" x="${x + slot / 2}" y="${H - 8}" text-anchor="middle">${esc(short(it.label))}</text></g>`;
     });
     return `<div class="chart">${s}</svg></div>`;
@@ -222,22 +222,26 @@
         </div></div>`;
     }).join('');
 
+    // The ring shows how far the day is: green = passed, red = failed, grey = still open.
     const R = 34, CIRC = 2 * Math.PI * R;
+    const arc = (n, before, color) => (n && total ? `<circle cx="42" cy="42" r="${R}" fill="none" stroke="${color}" stroke-width="9" stroke-dasharray="${(CIRC * n) / total} ${CIRC}" stroke-dashoffset="${(-CIRC * before) / total}" style="transition:stroke-dasharray .4s ease"/>` : '');
     const ring = `<div class="ring"><svg width="84" height="84" viewBox="0 0 84 84">
         <circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--surface-2)" stroke-width="9"/>
-        ${p !== null && failed ? `<circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--fail)" stroke-width="9" opacity=".9"/>` : ''}
-        ${p ? `<circle cx="42" cy="42" r="${R}" fill="none" stroke="var(--pass)" stroke-width="9" stroke-dasharray="${(CIRC * p) / 100} ${CIRC}" stroke-linecap="round" style="transition:stroke-dasharray .4s ease"/>` : ''}
-      </svg><div class="ring-label"><div><b class="num">${fmtP(p)}</b></div></div></div>`;
+        ${arc(passed, 0, 'var(--pass)')}${arc(failed, passed, 'var(--fail)')}
+      </svg><div class="ring-label"><div><b class="num">${total ? `${passed}/${total}` : '—'}</b><span>passed</span></div></div></div>`;
 
     const end = t; // always the 7 days up to today; tapping a day only selects it
     const week = [];
     for (let i = 6; i >= 0; i--) week.push(C.addDays(end, -i));
     const weekHtml = week.map(wd => {
-      const st = C.dayStats(S.allHabits(), entries, wd), lv = C.heatLevel(st.pct);
+      const st = C.dayStats(S.allHabits(), entries, wd);
+      // Today, while habits are still open, the bar shows progress so far (passed of all), in a neutral colour.
+      const open = wd === t && st.unrecorded > 0, v = open ? (st.total ? (st.passed / st.total) * 100 : null) : st.pct;
+      const lv = open ? 'prog' : C.heatLevel(v);
       return `<div class="week-day ${wd === d ? 'sel' : ''}" data-act="goto-day" data-date="${wd}">
         <div class="wd">${fmtD(wd, { weekday: 'narrow' })}</div><div class="dn">${Number(wd.slice(8))}</div>
-        <div class="bar"><i class="lv-${lv}" style="height:${st.pct === null ? 0 : Math.max(8, st.pct)}%"></i></div>
-        <div class="pc">${st.pct === null ? '–' : Math.round(st.pct)}</div></div>`;
+        <div class="bar"><i class="lv-${lv}" style="height:${v === null ? 0 : Math.max(8, v)}%"></i></div>
+        <div class="pc">${v === null ? '–' : Math.round(v)}</div></div>`;
     }).join('');
     const wk = C.totals(S.allHabits(), entries, week[0], week[6], t);
 
@@ -271,7 +275,7 @@
         <div class="card-head"><h2>Last 7 days</h2><span class="muted num" style="font-size:.85rem">${wk.pct === null ? 'No records' : `${fmtP(wk.pct)} · ${wk.passes} passes`}</span></div>
         <div class="week">${weekHtml}</div>
       </div>
-      <div class="faint swipe-hint">Swipe left / right to change the day</div>`;
+`;
   }
 
   // =====================================================================
@@ -284,7 +288,7 @@
   function viewStats(r) {
     const tab = r.arg || 'year';
     const body = tab === 'month' ? statsMonth(r.params) : tab === 'year' ? statsYear(r.params) : statsOverview();
-    return `<div class="page-head"><div><h1>Statistics</h1><div class="sub">Calculated only from your habit records. Unrecorded days are never counted as fails.</div></div>${statsTabs(tab)}</div>${body}`;
+    return `<div class="page-head"><div><h1>Statistics</h1></div>${statsTabs(tab)}</div>${body}`;
   }
 
   function statsOverview() {

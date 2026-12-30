@@ -161,6 +161,8 @@
 
   /** Colour bucket for a daily success percentage. */
   const heatLevel = p => (p === null || p === undefined ? 'none' : p >= 80 ? 'high' : p >= 60 ? 'mid' : 'low');
+  /** Colour bucket for bar charts (months/years are averages, so a little more lenient): green ≥ 75%, yellow 50–74%, red < 50%. */
+  const barLevel = p => (p === null || p === undefined ? 'none' : p >= 75 ? 'high' : p >= 50 ? 'mid' : 'low');
 
   // ---------- Goals (independent of habits) ----------
   const round6 = v => Math.round(v * 1e6) / 1e6;
@@ -235,7 +237,7 @@
   root.Calc = {
     pad, toISO, parseISO, todayISO, addDays, daysBetween, isISODate, monthRange, yearRange, minDate, maxDate, eachDay,
     isActiveOn, pct, habitCounts, totals, dayStats, dailySeries, avgDailyPct, periodStats, monthlyBreakdown, bestWorst,
-    streakInfo, currentStreak, bestAcross, habitYearlyBreakdown, habitMonthlyBreakdown, heatLevel,
+    streakInfo, currentStreak, bestAcross, habitYearlyBreakdown, habitMonthlyBreakdown, heatLevel, barLevel,
     round6, goalPct, goalDone, goalSummary, yearReview, daysInYear, linkedGoalInfo, goalPace,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

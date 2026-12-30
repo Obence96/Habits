@@ -119,6 +119,7 @@
       testUntil: C.isISODate(s.testUntil) ? s.testUntil : null,
       freshStartDone: !!s.freshStartDone,
       history2026: !!s.history2026,
+      tidy2027: !!s.tidy2027,
     };
     // Sync bookkeeping: when each item last changed, and which items were deleted (so deletions sync too).
     const num = o => { const out = {}; for (const k in (o && typeof o === 'object' ? o : {})) if (Number.isFinite(o[k])) out[k] = o[k]; return out; };
@@ -255,6 +256,16 @@
       }
       s.settings.history2026 = true;
       return this.commit({ type: 'import' });
+    },
+    /** One-time tidy-up of the 2027 goals (the user's wishes): "Read 6 books" (reading only), running in 0.5 km steps. */
+    tidy2027() {
+      if (this.state.settings.tidy2027) return false;
+      this.state.goals.filter(g => g.year >= 2027).forEach(g => {
+        if (g.name === 'Read / listen to 6 books') g.name = 'Read 6 books';
+        if (/^Run\b/i.test(g.name) && g.unit === 'km' && g.step === 1) g.step = 0.5;
+      });
+      this.state.settings.tidy2027 = true;
+      return this.commit({ type: 'goal' });
     },
     keepTestData() { this.state.settings.freshStartDone = true; return this.commit({ type: 'settings' }); },
     /** End the test period but keep the setup: active habits and goals stay (names, icons, order, targets, links),

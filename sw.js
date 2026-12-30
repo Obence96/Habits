@@ -1,7 +1,7 @@
 /* Service worker: makes the app installable and usable offline.
    App files: network first (so updates arrive right away), cached copy when offline.
    Supabase requests are never cached. */
-const CACHE = 'habits-v9';
+const CACHE = 'habits-v10';
 const FILES = ['./', './index.html', './styles.css', './config.js', './calc.js', './store.js', './sync.js', './app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 

@@ -512,9 +512,9 @@
       ${pace ? `<div class="goal-pace">${paceText(g, pace, u)}</div>` : ''}
       ${prevLine(g)}
       ${g.archived_at ? `<div class="goal-actions"><button class="btn sm" data-act="restore-goal" data-g="${g.id}">Restore</button><button class="btn sm danger" data-act="delete-goal" data-g="${g.id}">Delete</button></div>` : g.linked ? '' : `
-      <div class="goal-actions">
+      <div class="goal-actions">${g.currency ? '' : `
         <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="-1" data-fk="gm-${g.id}" aria-label="Decrease by ${fmtN(g.step)}">−${stepLbl()}</button>
-        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="1" data-fk="gp-${g.id}" aria-label="Increase by ${fmtN(g.step)}">+${stepLbl()}</button>
+        <button class="btn step" data-act="goal-step" data-g="${g.id}" data-d="1" data-fk="gp-${g.id}" aria-label="Increase by ${fmtN(g.step)}">+${stepLbl()}</button>`}
         <span class="spacer"></span>
         <button class="btn" data-act="goal-value" data-g="${g.id}">✎ Update</button>
       </div>`}
@@ -957,7 +957,8 @@
 
   /** First open after the test period: offer a clean start for the new year. */
   function maybeOfferFreshStart() {
-    if (!S.state.settings.history2026) { S.prepare2027(); ui.date = today(); return; } // one-time real start + 2026 results
+    if (!S.state.settings.history2026) { S.prepare2027(); ui.date = today(); } // one-time real start + 2026 results
+    if (!S.state.settings.tidy2027) { S.tidy2027(); return; }
     if (!S.freshStartDue() || dlg.open) return;
     const year = Number(today().slice(0, 4)), start = `${year}-01-01`;
     openDialog(`<h2>🎉 Welcome to ${year}!</h2>

@@ -25,8 +25,8 @@
   // The user's 2026 results from their previous app (habit-style results are stored as 2026 goals of 365 days).
   const HISTORY_2026 = [
     { name: 'Walk more – 6k steps', target: 265, value: 271, unit: 'days', match: (g, h) => /step|walk/i.test(h || g.name) },
-    { name: 'Exercise more', target: 135, value: 122, unit: 'days', match: (g, h) => /exercis/i.test(h || g.name) },
-    { name: 'Drink less soft drink', target: 235, value: 238, unit: 'days', match: (g, h) => /water|soft|drink/i.test(h || g.name) },
+    { name: 'Exercise more', target: 122, value: 122, unit: 'days', match: (g, h) => /exercis/i.test(h || g.name) },
+    { name: 'Drink less soft drink', target: 222, value: 238, unit: 'days', match: (g, h) => /water|soft|drink/i.test(h || g.name) },
     { name: 'Read / listen', target: 250, value: 194, unit: 'days', match: (g, h) => !!g.habit_id && /read|listen/i.test(h) },
     { name: 'Run 300 km', target: 300, value: 306, unit: 'km', match: g => !g.habit_id && /run|\bkm\b/i.test(g.name + ' ' + g.unit) },
     { name: 'Earn 500k', target: 500000, value: 90000, unit: '', currency: true, step: 1000, match: g => !g.habit_id && (g.currency || /earn/i.test(g.name)) },

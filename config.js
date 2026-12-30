@@ -5,4 +5,4 @@ window.APP_CONFIG = {
   supabaseUrl: 'https://xtegmcwvvvxvzihojbbi.supabase.co',      // e.g. 'https://abcdefgh.supabase.co'
   supabaseAnonKey: 'sb_publishable_kUrJzhSvUI6fYPC6yUDShg_dgiCBETe',  // Project Settings → API → anon public key
 };
-window.APP_VERSION = '1.0.9';
+window.APP_VERSION = '1.0.10';
